@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "repolens"
+version = "0.1.0"
+description = "Ask questions about a Python repo; answers cite file:line and every claim is checked"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "scikit-learn", "openai>=1.40"]
+
+[project.optional-dependencies]
+embed = ["sentence-transformers>=3.0"]
+demo = ["gradio>=4"]
+eval = ["datasets"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+repolens = "repolens.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
