@@ -1,9 +1,12 @@
 # SWE-bench Lite localization benchmark, split into parallel shards on GitHub's free runners.
-# Run it from the Actions tab: "localization benchmark" -> Run workflow.
+# Run it from the Actions tab: "localization benchmark" -> Run workflow,
+# or push a tag named bench-* (git tag bench-1 && git push origin bench-1) to run it with the defaults.
 # The merged report is the "localization-report" artifact; every shard also uploads its raw jsonl,
 # even when it fails or times out, so a partial run still gives results.
 name: localization benchmark
 on:
+  push:
+    tags: ["bench-*"]
   workflow_dispatch:
     inputs:
       n:
@@ -24,7 +27,7 @@ jobs:
     steps:
       - id: m
         env:
-          SHARDS: ${{ inputs.shards }}
+          SHARDS: ${{ inputs.shards || '20' }}
         run: echo "matrix=$(python3 -c 'import json,os; print(json.dumps(list(range(int(os.environ["SHARDS"])))))')" >> "$GITHUB_OUTPUT"
 
   shard:
@@ -36,9 +39,9 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
-      N: ${{ inputs.n }}
-      SHARDS: ${{ inputs.shards }}
-      SYSTEMS: ${{ inputs.systems }}
+      N: ${{ inputs.n || '100' }}
+      SHARDS: ${{ inputs.shards || '20' }}
+      SYSTEMS: ${{ inputs.systems || 'bm25,dense,hybrid,hybrid+graph' }}
       SHARD: ${{ matrix.shard }}
       REPOLENS_BASE_URL: ${{ secrets.REPOLENS_BASE_URL }}
       REPOLENS_API_KEY: ${{ secrets.REPOLENS_API_KEY }}
