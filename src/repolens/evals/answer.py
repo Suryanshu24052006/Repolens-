@@ -50,9 +50,11 @@ def long_context_answer(question: str, index: RepoIndex, client, max_chars: int 
     return _one_call(question, context, client)
 
 
-def score_answer(a: Answer, verdicts, q: dict) -> dict:
+def score_answer(a: Answer, verdicts, q: dict, index: RepoIndex | None = None) -> dict:
+    """Per-question scores; with an index, citations to lines that don't exist never count as a hit."""
+    cites = [c for c in a.citations if index is None or index.valid_range(c.path, c.start, c.end)]
     if q["answerable"]:
-        hit = any(overlaps(c, g["path"], g["start"], g["end"]) for c in a.citations for g in q["gold"])
+        hit = any(overlaps(c, g["path"], g["start"], g["end"]) for c in cites for g in q["gold"])
         not_found_ok = None
     else:
         hit = not a.found
@@ -62,24 +64,30 @@ def score_answer(a: Answer, verdicts, q: dict) -> dict:
             "completion_tokens": a.completion_tokens, "seconds": a.seconds}
 
 
-def run_answering(questions: list[dict], models: list[str], systems: list[str], judge, client_for, index_for
-                  ) -> list[dict]:
+def run_answering(questions: list[dict], models: list[str], systems: list[str], judge, client_for, index_for,
+                  on_row=None) -> list[dict]:
     rows = []
     for model in models:
         client = client_for(model)
         for q in questions:
             idx = index_for(q["repo"], q["commit"])
             for system in systems:
-                if system == "agent":
-                    a = answer(q["question"], idx, client)
-                elif system == "hybrid-single":
-                    a = hybrid_single_answer(q["question"], idx, client)
-                else:
-                    a = long_context_answer(q["question"], idx, client)
-                    if a is None:
-                        continue
-                rows.append({"id": q["id"], "model": model, "system": system,
-                             **score_answer(a, verify(a, idx, judge), q)})
+                row = {"id": q["id"], "model": model, "system": system}
+                try:
+                    if system == "agent":
+                        a = answer(q["question"], idx, client)
+                    elif system == "hybrid-single":
+                        a = hybrid_single_answer(q["question"], idx, client)
+                    else:
+                        a = long_context_answer(q["question"], idx, client)
+                        if a is None:
+                            continue
+                    row.update(score_answer(a, verify(a, idx, judge), q, idx))
+                except Exception as e:  # one API error (rate limit, context overflow) must not lose the run
+                    row["error"] = f"{type(e).__name__}: {e}"
+                rows.append(row)
+                if on_row:
+                    on_row(row)
             print(f"{model}: {q['id']}", flush=True)
     return rows
 
@@ -93,6 +101,8 @@ def write_report(rows: list[dict], out_md: Path, judge_model: str, prices: dict 
     lines = [f"Answering benchmark. Judge model: {judge_model}.", "",
              "| Model | System | n | Citation hit | Supported claims | Correct NOT FOUND | Tokens | Seconds | Cost (USD) |",
              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    errors = sum("error" in r for r in rows)
+    rows = [r for r in rows if "error" not in r]
     groups = list(dict.fromkeys((r["model"], r["system"]) for r in rows))
     for model, system in groups:
         g = [r for r in rows if r["model"] == model and r["system"] == system]
@@ -113,6 +123,8 @@ def write_report(rows: list[dict], out_md: Path, judge_model: str, prices: dict 
         if ids:
             p = paired_randomization_test([a[i] for i in ids], [b[i] for i in ids])
             lines.append(f"- {model}: agent vs hybrid-single, citation hit: p = {p:.4f}")
+    if errors:
+        lines.append(f"- {errors} errors (rows skipped; see the jsonl)")
     text = "\n".join(lines) + "\n"
     out_md.parent.mkdir(parents=True, exist_ok=True)
     out_md.write_text(text)
@@ -148,10 +160,13 @@ def main(argv: list[str] | None = None) -> int:
                                                    query_prefix_for(args.embed_model), args.embed_model)
         return indexes[repo, commit]
 
-    rows = run_answering(questions, models, args.systems.split(","), ChatClient(model=judge_model, base_url=args.base_url),
-                         lambda m: ChatClient(model=m, base_url=args.base_url), index_for)
     prices = json.loads(Path(args.prices).read_text()) if args.prices else None
     out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out.with_suffix(".jsonl"), "w", encoding="utf-8") as sink:
+        rows = run_answering(questions, models, args.systems.split(","),
+                             ChatClient(model=judge_model, base_url=args.base_url),
+                             lambda m: ChatClient(model=m, base_url=args.base_url), index_for,
+                             on_row=lambda r: (sink.write(json.dumps(r) + "\n"), sink.flush()))
     print(write_report(rows, out, judge_model, prices))
-    out.with_suffix(".jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     return 0

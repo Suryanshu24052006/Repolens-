@@ -7,7 +7,6 @@ repo with that name, but only when there are at most 3 of them (more is too ambi
 from __future__ import annotations
 
 import ast
-import textwrap
 from collections import defaultdict
 
 from .chunking import Chunk
@@ -49,10 +48,15 @@ def _import_map(tree: ast.AST, module: str, is_package: bool) -> dict[str, str]:
 
 
 def _parse(text: str) -> ast.AST | None:
-    try:
-        return ast.parse(textwrap.dedent(text))
-    except SyntaxError:
-        return None
+    """Parse a chunk; indented chunks (methods) are parsed inside `if 1:` so column-0 strings survive."""
+    for candidate in (text, "if 1:\n" + text):
+        try:
+            return ast.parse(candidate)
+        except SyntaxError:
+            continue
+        except Exception:  # RecursionError on pathological code
+            return None
+    return None
 
 
 class CodeGraph:
@@ -88,7 +92,7 @@ class CodeGraph:
             by_path[c.path].append(c)
             mod = module_name(c.path)
             if c.kind == "module":
-                qual[mod] = c.id
+                qual.setdefault(mod, c.id)
             else:
                 qual[f"{mod}.{c.qualname}"] = c.id
                 if c.kind in ("function", "class"):
@@ -97,10 +101,13 @@ class CodeGraph:
         for path, file_chunks in by_path.items():
             mod = module_name(path)
             is_pkg = path.endswith("__init__.py")
-            header = next((c for c in file_chunks if c.kind == "module"), None)
+            module_chunks = [c for c in file_chunks if c.kind == "module"]
+            header = module_chunks[0] if module_chunks else None
             imports: dict[str, str] = {}
-            if header and (tree := _parse(header.text)):
-                imports = _import_map(tree, mod, is_pkg)
+            for mc in module_chunks:
+                if tree := _parse(mc.text):
+                    imports.update(_import_map(tree, mod, is_pkg))
+            if header:
                 for target in imports.values():
                     tgt_mod = target if target in qual and by_id[qual[target]].kind == "module" else target.rpartition(".")[0]
                     if tgt_mod in qual and by_id[qual[tgt_mod]].kind == "module":
@@ -110,7 +117,7 @@ class CodeGraph:
                 if c.kind == "module":
                     continue
                 if c.kind == "method":
-                    cls_id = f"{path}::{c.qualname.split('.')[0]}"
+                    cls_id = f"{path}::{c.qualname.split('.')[0].split('#')[0]}"
                     if cls_id in by_id:
                         g._add(c.id, cls_id, "defined_in")
                 elif header:

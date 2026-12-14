@@ -48,10 +48,15 @@ def _git(*args: str, cwd: Path | None = None, capture: bool = False):
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=capture)
 
 
+def index_key(repo: str, commit: str, encoder_name: str | None) -> str:
+    """Cache key: an index built without (or with another) embedding model is never reused by mistake."""
+    enc = encoder_name.replace("/", "__") if encoder_name else "bm25"
+    return f"{repo.replace('/', '__')}@{commit[:12]}+{enc}"
+
+
 def checkout_index(repo: str, commit: str, cache: Path, encoder, prefix: str, encoder_name: str | None) -> RepoIndex:
     """Index of `repo` at `commit`, built once and cached; only .py files are extracted."""
-    key = f"{repo.replace('/', '__')}@{commit[:12]}"
-    ix_dir = cache / "index" / key
+    ix_dir = cache / "index" / index_key(repo, commit, encoder_name if encoder is not None else None)
     if (ix_dir / "meta.json").exists():
         return RepoIndex.load(ix_dir, encoder)
     mirror = cache / "repos" / repo.replace("/", "__")
@@ -61,8 +66,11 @@ def checkout_index(repo: str, commit: str, cache: Path, encoder, prefix: str, en
     tar = _git("archive", "--format=tar", commit, cwd=mirror, capture=True).stdout
     with tempfile.TemporaryDirectory() as tmp:
         with tarfile.open(fileobj=io.BytesIO(tar)) as tf:
-            tf.extractall(tmp, members=[m for m in tf.getmembers() if m.name.endswith(".py") and m.isfile()],
-                          filter="data")
+            members = [m for m in tf.getmembers() if m.name.endswith(".py") and m.isfile()]
+            try:
+                tf.extractall(tmp, members=members, filter="data")
+            except TypeError:  # Python < 3.11.4 has no extraction filters
+                tf.extractall(tmp, members=members)
         idx = RepoIndex.build(tmp, encoder, prefix)
     idx.encoder_name = encoder_name
     idx.save(ix_dir)
@@ -84,37 +92,49 @@ def agent_ranking(issue: str, idx: RepoIndex, client) -> list[str]:
 
 
 def run_localization(instances: list[dict], systems: list[str], cache: Path, encoder, client=None,
-                     prefix: str = "", encoder_name: str | None = None) -> list[dict]:
+                     prefix: str = "", encoder_name: str | None = None, on_row=None) -> list[dict]:
     rows = []
     for n, inst in enumerate(instances, 1):
         idx = checkout_index(inst["repo"], inst["base_commit"], cache, encoder, prefix, encoder_name)
         gold_files, gold_chunks = gold_for(idx.chunks, changed_ranges(inst["patch"]))
         gold_files &= set(idx.files)
         for system in systems:
-            if system == "agent":
-                ranked = agent_ranking(inst["problem_statement"], idx, client)
-            else:
-                ranked = [h.chunk.id for h in idx.search(inst["problem_statement"], k=50, mode=system)]
-            rows.append({"instance_id": inst["instance_id"], "system": system,
-                         **score_instance(ranked, gold_files, gold_chunks)})
+            row = {"instance_id": inst["instance_id"], "system": system}
+            try:
+                if system == "agent":
+                    ranked = agent_ranking(inst["problem_statement"], idx, client)
+                else:
+                    ranked = [h.chunk.id for h in idx.search(inst["problem_statement"], k=50, mode=system)]
+                row.update(score_instance(ranked, gold_files, gold_chunks))
+            except Exception as e:  # one API error must not lose the whole run
+                row["error"] = f"{type(e).__name__}: {e}"
+            rows.append(row)
+            if on_row:
+                on_row(row)
         print(f"[{n}/{len(instances)}] {inst['instance_id']}", flush=True)
     return rows
 
 
 def write_report(rows: list[dict], out_md: Path) -> str:
+    errors = sum("error" in r for r in rows)
+    rows = [r for r in rows if "error" not in r]
     systems = list(dict.fromkeys(r["system"] for r in rows))
-    by = {s: [r for r in rows if r["system"] == s] for s in systems}
-    n = len(by[systems[0]])
+    by = {s: {r["instance_id"]: r for r in rows if r["system"] == s} for s in systems}
+    n = len(by[systems[0]]) if systems else 0
     lines = [f"Localization on {n} SWE-bench Lite instances (means x 100).", "",
              "| System | " + " | ".join(METRICS) + " |", "|" + " --- |" * (len(METRICS) + 1)]
     for s in systems:
-        lines.append(f"| {s} | " + " | ".join(f"{100 * np.mean([r[m] for r in by[s]]):.1f}" for m in METRICS) + " |")
+        vals = by[s].values()
+        lines.append(f"| {s} | " + " | ".join(f"{100 * np.mean([r[m] for r in vals]):.1f}" for m in METRICS) + " |")
     lines.append("")
     for a, b in COMPARISONS:
         if a in by and b in by:
+            ids = sorted(set(by[a]) & set(by[b]))
             for m in ("file_r@5", "chunk_mrr@10"):
-                p = paired_randomization_test([r[m] for r in by[a]], [r[m] for r in by[b]])
-                lines.append(f"- {b} vs {a}, {m}: p = {p:.4f}")
+                p = paired_randomization_test([by[a][i][m] for i in ids], [by[b][i][m] for i in ids])
+                lines.append(f"- {b} vs {a}, {m}: p = {p:.4f} ({len(ids)} paired instances)")
+    if errors:
+        lines.append(f"- {errors} errors (rows skipped; see the jsonl)")
     text = "\n".join(lines) + "\n"
     out_md.parent.mkdir(parents=True, exist_ok=True)
     out_md.write_text(text)
@@ -143,9 +163,12 @@ def main(argv: list[str] | None = None) -> int:
     needs_dense = any(s in ("dense", "hybrid", "hybrid+graph", "agent") for s in systems)
     encoder = load_encoder(args.embed_model) if needs_dense else None
     client = ChatClient(model=args.model) if "agent" in systems else None
-    rows = run_localization(sample, systems, Path(args.cache), encoder, client,
-                            query_prefix_for(args.embed_model), args.embed_model if encoder else None)
     out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    (out.parent / "localization_instances.txt").write_text("\n".join(i["instance_id"] for i in sample) + "\n")
+    with open(out.with_suffix(".jsonl"), "w", encoding="utf-8") as sink:
+        rows = run_localization(sample, systems, Path(args.cache), encoder, client,
+                                query_prefix_for(args.embed_model), args.embed_model if encoder else None,
+                                on_row=lambda r: (sink.write(json.dumps(r) + "\n"), sink.flush()))
     print(write_report(rows, out))
-    out.with_suffix(".jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     return 0

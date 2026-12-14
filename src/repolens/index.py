@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .chunking import Chunk, chunk_repo
+from .chunking import Chunk, chunk_repo, split_lines
 from .dense import DenseIndex
 from .graph import CodeGraph
 from .sparse import BM25, rrf
@@ -39,7 +39,7 @@ class RepoIndex:
         chunks = chunk_repo(root)
         if not chunks:
             raise ValueError(f"no Python files found in {root}")
-        file_lines = {p: (root / p).read_text(encoding="utf-8").splitlines() for p in {c.path for c in chunks}}
+        file_lines = {p: split_lines((root / p).read_text(encoding="utf-8-sig")) for p in {c.path for c in chunks}}
         dense = None
         if encoder is not None:
             dense = DenseIndex(encoder, query_prefix).fit([c.id for c in chunks], [_doc_text(c) for c in chunks])
@@ -67,18 +67,26 @@ class RepoIndex:
         return self._expand(hits, k) if mode == "hybrid+graph" else hits[:k]
 
     def _expand(self, hits: list[Hit], k: int) -> list[Hit]:
-        """Keep the top k - k//2 hits; fill the other k//2 slots with their graph neighbours, then backfill."""
-        keep = hits[:k - k // 2]
-        seen = {h.chunk.id for h in keep}
-        extra: list[Hit] = []
-        for h in keep:
-            for nid, rel in self.graph.neighbors(h.chunk.id, limit=20):
+        """Interleave: after each hybrid hit, insert its first unseen call/import neighbour (at most k//2 in all)."""
+        quota, out, seen = k // 2, [], set()
+        for h in hits:
+            if len(out) >= k:
+                break
+            if h.chunk.id in seen:
+                continue
+            out.append(h)
+            seen.add(h.chunk.id)
+            for nid, rel in (self.graph.neighbors(h.chunk.id, limit=20) if quota else []):
                 if rel in GRAPH_RELATIONS and nid not in seen and nid in self._by_id:
+                    out.append(Hit(self._by_id[nid], 0.5 * h.score, "graph"))
                     seen.add(nid)
-                    extra.append(Hit(self._by_id[nid], 0.5 * h.score, "graph"))
-        out = keep + extra[:k // 2]
-        out += [h for h in hits[len(keep):] if h.chunk.id not in seen][:k - len(out)]
-        return out
+                    quota -= 1
+                    break
+        return out[:k]
+
+    def valid_range(self, path: str, start: int, end: int) -> bool:
+        lines = self.file_lines.get(path)
+        return lines is not None and 1 <= start <= end <= len(lines)
 
     def read(self, path: str, start: int, end: int) -> str | None:
         """Numbered lines `n: text`, or None when the path or range is invalid; end is clipped."""
@@ -91,15 +99,16 @@ class RepoIndex:
     def save(self, folder: str | Path) -> None:
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
+        (folder / "meta.json").unlink(missing_ok=True)  # written last: a crash mid-save leaves no half index
         meta = {"root": self.root, "has_dense": self.dense is not None,
                 "encoder": getattr(self, "encoder_name", None),
                 "query_prefix": self.dense.query_prefix if self.dense else ""}
-        (folder / "meta.json").write_text(json.dumps(meta))
         (folder / "chunks.json").write_text(json.dumps([asdict(c) for c in self.chunks]))
         (folder / "graph.json").write_text(json.dumps(self.graph.to_dict()))
         (folder / "files.json").write_text(json.dumps(self.file_lines))
         if self.dense is not None:
             self.dense.save(folder / "dense")
+        (folder / "meta.json").write_text(json.dumps(meta))
 
     @classmethod
     def load(cls, folder: str | Path, encoder=None) -> "RepoIndex":

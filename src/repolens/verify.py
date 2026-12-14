@@ -56,10 +56,10 @@ def verify(answer: Answer, index: RepoIndex, judge) -> list[Verdict]:
         if not claim.citations:
             verdicts.append(Verdict(claim, "no_citation"))
             continue
-        shown = [(c, index.read(c.path, c.start, c.end)) for c in claim.citations]
-        if any(text is None for _, text in shown):
+        if not all(index.valid_range(c.path, c.start, c.end) for c in claim.citations):
             verdicts.append(Verdict(claim, "invalid_citation"))
             continue
+        shown = [(c, index.read(c.path, c.start, c.end)) for c in claim.citations]
         evidence = "\n\n".join(f"{c.path}\n{text}" for c, text in shown)
         verdicts.append(Verdict(claim, _judge(claim, evidence, judge)))
     return verdicts
