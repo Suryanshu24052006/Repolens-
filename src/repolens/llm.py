@@ -1,0 +1,49 @@
+"""Thin client for any OpenAI-compatible chat endpoint (OpenAI, Ollama, Groq, OpenRouter, vLLM, ...)."""
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass, field
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: str  # raw JSON string, as the model produced it
+
+
+@dataclass
+class ChatResult:
+    content: str | None
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    seconds: float = 0.0
+
+
+class ChatClient:
+    """Reads REPOLENS_BASE_URL, REPOLENS_API_KEY and REPOLENS_MODEL when arguments are None."""
+
+    def __init__(self, base_url: str | None = None, api_key: str | None = None, model: str | None = None,
+                 temperature: float = 0.0):
+        from openai import OpenAI
+
+        self.model = model or os.environ.get("REPOLENS_MODEL")
+        if not self.model:
+            raise ValueError("no model: pass --model or set REPOLENS_MODEL")
+        self.client = OpenAI(base_url=base_url or os.environ.get("REPOLENS_BASE_URL"),
+                             api_key=api_key or os.environ.get("REPOLENS_API_KEY") or "not-needed")
+        self.temperature = temperature
+
+    def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResult:
+        kwargs = {"model": self.model, "messages": messages, "temperature": self.temperature}
+        if tools:
+            kwargs["tools"] = tools
+        t0 = time.perf_counter()
+        resp = self.client.chat.completions.create(**kwargs)
+        msg = resp.choices[0].message
+        calls = [ToolCall(c.id, c.function.name, c.function.arguments or "{}") for c in (msg.tool_calls or [])]
+        usage = resp.usage
+        return ChatResult(msg.content, calls, getattr(usage, "prompt_tokens", 0) or 0,
+                          getattr(usage, "completion_tokens", 0) or 0, time.perf_counter() - t0)
