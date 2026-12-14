@@ -1,0 +1,50 @@
+import json
+from pathlib import Path
+
+from fakes import ScriptedClient, text_result
+
+from repolens.agent import Answer
+from repolens.citations import parse_citations
+from repolens.evals.answer import hybrid_single_answer, long_context_answer, score_answer
+from repolens.index import RepoIndex
+
+QUESTIONS = Path(__file__).parents[1] / "data" / "questions.jsonl"
+
+
+def test_questions_file_schema():
+    rows = [json.loads(l) for l in QUESTIONS.read_text().splitlines() if l.strip()]
+    assert len(rows) >= 20 and len({r["id"] for r in rows}) == len(rows)
+    for r in rows:
+        assert set(r) == {"id", "repo", "commit", "question", "answerable", "gold"}
+        assert len(r["commit"]) == 40
+        if r["answerable"]:
+            assert r["gold"] and all(1 <= g["start"] <= g["end"] and g["path"].endswith(".py") for g in r["gold"])
+        else:
+            assert r["gold"] == []
+    unanswerable = sum(not r["answerable"] for r in rows)
+    assert 0.07 <= unanswerable / len(rows) <= 0.15
+
+
+def _ans(text):
+    return Answer("q", text, parse_citations(text), [], text != "NOT FOUND", 0, 0, 0.0)
+
+
+def test_score_answer_hit_and_not_found():
+    q = {"answerable": True, "gold": [{"path": "shop/pricing.py", "start": 1, "end": 2}]}
+    s = score_answer(_ans("Rate (`shop/pricing.py:1`)."), [], q)
+    assert s["citation_hit"] == 1.0 and s["correct_not_found"] is None
+    miss = score_answer(_ans("Elsewhere (`shop/cart.py:5`)."), [], q)
+    assert miss["citation_hit"] == 0.0
+    u = score_answer(_ans("NOT FOUND"), [], {"answerable": False, "gold": []})
+    assert u["correct_not_found"] == 1.0 and u["citation_hit"] == 1.0 and u["supported_rate"] == 1.0
+
+
+def test_baselines_send_numbered_code_in_one_call(tinyrepo):
+    idx = RepoIndex.build(tinyrepo)
+    client = ScriptedClient([text_result("Rate (`shop/pricing.py:1`)."), text_result("NOT FOUND")])
+    a = hybrid_single_answer("tax rate", idx, client)
+    assert a.citations and client.calls[0]["tools"] is None
+    assert "1: TAX_RATE = 0.18" in client.calls[0]["messages"][-1]["content"]
+    b = long_context_answer("anything", idx, client)
+    assert "shop/cart.py" in client.calls[1]["messages"][-1]["content"] and not b.found
+    assert long_context_answer("q", idx, client, max_chars=10) is None

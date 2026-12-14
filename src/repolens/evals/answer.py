@@ -1,0 +1,157 @@
+"""Answering benchmark: hand-written questions with gold `file:line` ranges, run per model and system.
+
+Systems: agent (tools + graph), hybrid-single (plain RAG: top 8 chunks, one call), longctx (whole repo in
+the prompt; small repos only). Usage:
+  repolens eval answer --models m1,m2 --systems agent,hybrid-single,longctx --out results/answering.md
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from ..agent import SYSTEM, Answer, answer, is_not_found
+from ..citations import overlaps, parse_citations
+from ..index import RepoIndex
+from ..metrics import paired_randomization_test
+from ..verify import supported_rate, verify
+
+SINGLE_SYSTEM = SYSTEM.split("Tools:")[0] + SYSTEM[SYSTEM.index("Answer in at most"):]
+COLUMNS = ("citation_hit", "supported_rate", "correct_not_found", "tokens", "seconds")
+
+
+def _one_call(question: str, context: str, client) -> Answer:
+    messages = [{"role": "system", "content": SINGLE_SYSTEM},
+                {"role": "user", "content": f"Code:\n{context}\n\nQuestion: {question}"}]
+    r = client.chat(messages, None)
+    text = (r.content or "").strip()
+    return Answer(question, text, parse_citations(text), [], not is_not_found(text), r.prompt_tokens,
+                  r.completion_tokens, r.seconds)
+
+
+def _numbered(path: str, lines: list[str], start: int = 1, end: int | None = None) -> str:
+    end = len(lines) if end is None else end
+    return f"### {path}\n" + "\n".join(f"{n}: {lines[n - 1]}" for n in range(start, end + 1))
+
+
+def hybrid_single_answer(question: str, index: RepoIndex, client, k: int = 8) -> Answer:
+    hits = index.search(question, k=k, mode="hybrid")
+    context = "\n\n".join(_numbered(h.chunk.path, index.file_lines[h.chunk.path], h.chunk.start, h.chunk.end)
+                          for h in hits)
+    return _one_call(question, context, client)
+
+
+def long_context_answer(question: str, index: RepoIndex, client, max_chars: int = 400_000) -> Answer | None:
+    context = "\n\n".join(_numbered(p, index.file_lines[p]) for p in index.files)
+    if len(context) > max_chars:
+        return None
+    return _one_call(question, context, client)
+
+
+def score_answer(a: Answer, verdicts, q: dict) -> dict:
+    if q["answerable"]:
+        hit = any(overlaps(c, g["path"], g["start"], g["end"]) for c in a.citations for g in q["gold"])
+        not_found_ok = None
+    else:
+        hit = not a.found
+        not_found_ok = 1.0 if not a.found else 0.0
+    return {"citation_hit": float(hit), "supported_rate": supported_rate(verdicts, a),
+            "correct_not_found": not_found_ok, "prompt_tokens": a.prompt_tokens,
+            "completion_tokens": a.completion_tokens, "seconds": a.seconds}
+
+
+def run_answering(questions: list[dict], models: list[str], systems: list[str], judge, client_for, index_for
+                  ) -> list[dict]:
+    rows = []
+    for model in models:
+        client = client_for(model)
+        for q in questions:
+            idx = index_for(q["repo"], q["commit"])
+            for system in systems:
+                if system == "agent":
+                    a = answer(q["question"], idx, client)
+                elif system == "hybrid-single":
+                    a = hybrid_single_answer(q["question"], idx, client)
+                else:
+                    a = long_context_answer(q["question"], idx, client)
+                    if a is None:
+                        continue
+                rows.append({"id": q["id"], "model": model, "system": system,
+                             **score_answer(a, verify(a, idx, judge), q)})
+            print(f"{model}: {q['id']}", flush=True)
+    return rows
+
+
+def _mean(xs) -> float:
+    xs = [x for x in xs if x is not None]
+    return float(np.mean(xs)) if xs else float("nan")
+
+
+def write_report(rows: list[dict], out_md: Path, judge_model: str, prices: dict | None = None) -> str:
+    lines = [f"Answering benchmark. Judge model: {judge_model}.", "",
+             "| Model | System | n | Citation hit | Supported claims | Correct NOT FOUND | Tokens | Seconds | Cost (USD) |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    groups = list(dict.fromkeys((r["model"], r["system"]) for r in rows))
+    for model, system in groups:
+        g = [r for r in rows if r["model"] == model and r["system"] == system]
+        tokens = _mean([r["prompt_tokens"] + r["completion_tokens"] for r in g])
+        cost = ""
+        if prices and model in prices:
+            pin, pout = prices[model]
+            cost = f"{_mean([(r['prompt_tokens'] * pin + r['completion_tokens'] * pout) / 1e6 for r in g]):.5f}"
+        lines.append(f"| {model} | {system} | {len(g)} | {100 * _mean([r['citation_hit'] for r in g]):.1f} | "
+                     f"{100 * _mean([r['supported_rate'] for r in g]):.1f} | "
+                     f"{100 * _mean([r['correct_not_found'] for r in g]):.1f} | {tokens:.0f} | "
+                     f"{_mean([r['seconds'] for r in g]):.1f} | {cost} |")
+    lines.append("")
+    for model in dict.fromkeys(r["model"] for r in rows):
+        a = {r["id"]: r["citation_hit"] for r in rows if r["model"] == model and r["system"] == "hybrid-single"}
+        b = {r["id"]: r["citation_hit"] for r in rows if r["model"] == model and r["system"] == "agent"}
+        ids = sorted(set(a) & set(b))
+        if ids:
+            p = paired_randomization_test([a[i] for i in ids], [b[i] for i in ids])
+            lines.append(f"- {model}: agent vs hybrid-single, citation hit: p = {p:.4f}")
+    text = "\n".join(lines) + "\n"
+    out_md.parent.mkdir(parents=True, exist_ok=True)
+    out_md.write_text(text)
+    return text
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="repolens eval answer")
+    p.add_argument("--questions", default="data/questions.jsonl")
+    p.add_argument("--models", required=True, help="comma-separated model names on the same endpoint")
+    p.add_argument("--systems", default="agent,hybrid-single,longctx")
+    p.add_argument("--judge", help="judge model (default: the first model)")
+    p.add_argument("--prices", help="JSON file: {model: [usd_per_M_input, usd_per_M_output]}")
+    p.add_argument("--base-url")
+    p.add_argument("--out", default="results/answering.md")
+    p.add_argument("--cache", default=str(Path.home() / ".cache" / "repolens" / "answer"))
+    p.add_argument("--embed-model", default="BAAI/bge-small-en-v1.5")
+    args = p.parse_args(argv)
+
+    from ..cli import load_encoder, query_prefix_for
+    from ..llm import ChatClient
+    from .localize import checkout_index
+
+    questions = [json.loads(l) for l in Path(args.questions).read_text().splitlines() if l.strip()]
+    models = args.models.split(",")
+    judge_model = args.judge or models[0]
+    encoder = load_encoder(args.embed_model)
+    indexes: dict = {}
+
+    def index_for(repo, commit):
+        if (repo, commit) not in indexes:
+            indexes[repo, commit] = checkout_index(repo, commit, Path(args.cache), encoder,
+                                                   query_prefix_for(args.embed_model), args.embed_model)
+        return indexes[repo, commit]
+
+    rows = run_answering(questions, models, args.systems.split(","), ChatClient(model=judge_model, base_url=args.base_url),
+                         lambda m: ChatClient(model=m, base_url=args.base_url), index_for)
+    prices = json.loads(Path(args.prices).read_text()) if args.prices else None
+    out = Path(args.out)
+    print(write_report(rows, out, judge_model, prices))
+    out.with_suffix(".jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    return 0
