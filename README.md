@@ -1,6 +1,6 @@
 # RepoLens: does a code graph actually help an LLM answer questions about a repo?
 
-![tests](https://github.com/Suryanshu24052006/repolens/actions/workflows/ci.yml/badge.svg)
+[![tests](https://github.com/Suryanshu24052006/Repolens-/actions/workflows/ci.yml/badge.svg)](https://github.com/Suryanshu24052006/Repolens-/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -12,7 +12,10 @@
 - Two benchmarks measure whether the graph and the agent are worth their cost, with paired
   significance tests: **localization** on SWE-bench Lite (does it find the code a real fix
   changed?) and **answering** on hand-written questions with gold line ranges.
-- No LangChain, no vector database: every retrieval step is a few readable lines.
+- **Finding so far:** hybrid search beats BM25 by +17 points file recall@5, while adding the code graph
+  does *not* help ([results](#results)).
+- No LangChain, no vector database: every retrieval step is a few readable lines. 48 offline tests run in
+  CI, and the benchmark resumes after a crash and shards across parallel GitHub Actions jobs.
 
 Plenty of tools let you "chat with your repo". Very few publish numbers. RepoLens is built around
 the question an engineering team would ask before adopting one: **is graph-aware, agentic
@@ -20,25 +23,34 @@ retrieval better than plain RAG, by how much, and is the difference real?**
 
 ## Results
 
-> **Status:** code complete and tested (CI green); the first full benchmark run is pending.
+> **Preliminary:** 18 of 100 sampled SWE-bench Lite issues so far (bge-small embeddings, k = 50 candidates).
+> The full 100-issue run is in progress on GitHub Actions; this table will be replaced by its numbers.
 
-**Localization** (SWE-bench Lite, 100 issues; gold = files and functions the merged fix changed):
+**Localization**: given only the issue text, does search find the code that the merged fix changed?
+Recall@k is the share of issues where a changed file (or function) appears in the top k results.
 
 | System | File R@1 | File R@5 | File R@10 | Function R@10 | Function MRR@10 |
 | --- | --- | --- | --- | --- | --- |
-| BM25 | | | | | |
-| Dense (bge-small) | | | | | |
-| Hybrid (RRF) | | | | | |
-| Hybrid + graph | | | | | |
-| Agent | | | | | |
+| BM25 (code tokens) | 22.2 | 50.0 | 66.7 | 20.8 | 14.7 |
+| Dense (bge-small) | 22.2 | 55.6 | 66.7 | 29.2 | 13.5 |
+| **Hybrid (RRF)** | 22.2 | **66.7** | **83.3** | **29.2** | 12.7 |
+| Hybrid + graph | 22.2 | 66.7 | 77.8 | 23.6 | 11.4 |
 
-**Answering** (hand-written questions with gold `file:line` ranges; 10% have no answer in the repo):
+**What the numbers say so far**
+- **Hybrid search is the best retriever.** Fusing BM25 and embeddings finds the right file in the top 5 for
+  67% of issues, against 50% for BM25 alone (+17 points), and in the top 10 for 83% (+17 points).
+- **The call/import graph did not help.** Interleaving graph neighbours into the hybrid results lowered
+  function-level recall (29.2 → 23.6) and file recall@10 (83.3 → 77.8). Issues describe symptoms, and the
+  neighbours of a matching function are usually not where the fix lands.
+- **Finding the exact function is hard.** Even the best system puts a changed function in its top 10 for
+  under a third of issues; file-level search is far more reliable.
+- With 18 paired issues none of these differences is significant yet (paired randomization test,
+  p = 0.45 for hybrid vs BM25 on File R@5); the full run will settle it.
 
-| Model | System | Citation hit | Supported claims | Correct NOT FOUND | Tokens | Cost |
-| --- | --- | --- | --- | --- | --- | --- |
-| | Plain RAG (one call) | | | | | |
-| | Agent + graph | | | | | |
-| | Whole repo in context | | | | | |
+**Answering benchmark** (30 hand-written questions with gold `file:line` ranges, 3 unanswerable): built and
+unit-tested, not yet run. It needs an LLM endpoint (`REPOLENS_*` variables) and compares the agent with
+one-shot RAG and whole-repo-in-context on citation accuracy, supported-claim rate, correct `NOT FOUND`,
+tokens and cost.
 
 ## How it works
 
@@ -65,8 +77,9 @@ imports first, then `self.method`, then the same module; a bare name defined in 
 is linked only when there are at most 3 candidates (otherwise it is too ambiguous to guess).
 
 **Search.** BM25 splits identifiers (`applyTax` → `applytax apply tax`), dense search is a dot
-product over normalised embeddings, and RRF fuses the two rankings. `hybrid+graph` keeps the top
-half of the hybrid hits and gives the other half to their call and import neighbours.
+product over normalised embeddings, and RRF fuses the two rankings. `hybrid+graph` keeps
+the hybrid ranking and, after each hit, inserts its first unseen call or import neighbour
+(at most half of the k slots go to neighbours).
 
 **Agent and checks.** The LLM gets at most 6 tool steps, then must answer. It must cite every
 sentence or reply `NOT FOUND`. Each sentence is then judged against the lines it cites:
