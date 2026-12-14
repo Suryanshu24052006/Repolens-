@@ -92,6 +92,7 @@ class RepoIndex:
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         meta = {"root": self.root, "has_dense": self.dense is not None,
+                "encoder": getattr(self, "encoder_name", None),
                 "query_prefix": self.dense.query_prefix if self.dense else ""}
         (folder / "meta.json").write_text(json.dumps(meta))
         (folder / "chunks.json").write_text(json.dumps([asdict(c) for c in self.chunks]))
@@ -110,4 +111,6 @@ class RepoIndex:
         dense = None
         if meta["has_dense"] and encoder is not None:
             dense = DenseIndex(encoder, meta["query_prefix"]).load(folder / "dense")
-        return cls(meta["root"], chunks, graph, file_lines, dense)
+        idx = cls(meta["root"], chunks, graph, file_lines, dense)
+        idx.encoder_name = meta.get("encoder")
+        return idx
