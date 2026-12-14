@@ -1,0 +1,90 @@
+# SWE-bench Lite localization benchmark, split into parallel shards on GitHub's free runners.
+# Run it from the Actions tab: "localization benchmark" -> Run workflow.
+# The merged report is the "localization-report" artifact; every shard also uploads its raw jsonl,
+# even when it fails or times out, so a partial run still gives results.
+name: localization benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: "SWE-bench Lite issues to sample"
+        default: "100"
+      shards:
+        description: "parallel jobs (each gets n/shards issues)"
+        default: "20"
+      systems:
+        description: "comma-separated systems (agent needs REPOLENS_* secrets)"
+        default: "bm25,dense,hybrid,hybrid+graph"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: echo "matrix=$(python3 -c 'import json,os; print(json.dumps(list(range(int(os.environ["SHARDS"])))))')" >> "$GITHUB_OUTPUT"
+
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      N: ${{ inputs.n }}
+      SHARDS: ${{ inputs.shards }}
+      SYSTEMS: ${{ inputs.systems }}
+      SHARD: ${{ matrix.shard }}
+      REPOLENS_BASE_URL: ${{ secrets.REPOLENS_BASE_URL }}
+      REPOLENS_API_KEY: ${{ secrets.REPOLENS_API_KEY }}
+      REPOLENS_MODEL: ${{ secrets.REPOLENS_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[embed,eval]"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-bge-small-en-v1.5
+      - name: run shard
+        run: repolens eval localize --n "$N" --systems "$SYSTEMS" --shard "$SHARD/$SHARDS" --out "out/shard-$SHARD.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-${{ matrix.shard }}
+          path: out/
+          if-no-files-found: warn
+
+  report:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -e .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*
+          path: out
+          merge-multiple: true
+      - name: merge shards
+        run: |
+          repolens eval localize --merge out/*.jsonl --out results/localization.md
+          cat out/*.jsonl > results/localization.jsonl
+          cat results/localization.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localization-report
+          path: results/localization.*

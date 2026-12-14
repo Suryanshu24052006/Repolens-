@@ -2,6 +2,8 @@
 
 Ground truth is the gold patch: the files it edits, and the chunks overlapping the lines it changes.
 Usage: repolens eval localize --n 100 --systems bm25,dense,hybrid,hybrid+graph --out results/localization.md
+Re-running the same command resumes: results already in the .jsonl are kept and skipped (--fresh starts over).
+--shard I/N runs one part of the sample; --merge a.jsonl b.jsonl ... writes one report from several parts.
 """
 from __future__ import annotations
 
@@ -92,13 +94,19 @@ def agent_ranking(issue: str, idx: RepoIndex, client) -> list[str]:
 
 
 def run_localization(instances: list[dict], systems: list[str], cache: Path, encoder, client=None,
-                     prefix: str = "", encoder_name: str | None = None, on_row=None) -> list[dict]:
-    rows = []
+                     prefix: str = "", encoder_name: str | None = None, on_row=None,
+                     skip: set[tuple[str, str]] | None = None) -> list[dict]:
+    """Score each system on each instance; (instance_id, system) pairs in `skip` are already done."""
+    rows, skip = [], skip or set()
     for n, inst in enumerate(instances, 1):
+        todo = [s for s in systems if (inst["instance_id"], s) not in skip]
+        if not todo:
+            print(f"[{n}/{len(instances)}] {inst['instance_id']} (done earlier)", flush=True)
+            continue
         idx = checkout_index(inst["repo"], inst["base_commit"], cache, encoder, prefix, encoder_name)
         gold_files, gold_chunks = gold_for(idx.chunks, changed_ranges(inst["patch"]))
         gold_files &= set(idx.files)
-        for system in systems:
+        for system in todo:
             row = {"instance_id": inst["instance_id"], "system": system}
             try:
                 if system == "agent":
@@ -113,6 +121,48 @@ def run_localization(instances: list[dict], systems: list[str], cache: Path, enc
                 on_row(row)
         print(f"[{n}/{len(instances)}] {inst['instance_id']}", flush=True)
     return rows
+
+
+def shard(items: list, i: int, n: int) -> list:
+    """Part i of n: every n-th item starting at i, so parts are disjoint and similar in mix."""
+    return items[i::n]
+
+
+def parse_shard(text: str) -> tuple[int, int]:
+    """'2/4' -> (2, 4); the index counts from 0."""
+    try:
+        i, n = (int(x) for x in text.split("/"))
+    except ValueError:
+        raise ValueError(f"shard must look like I/N, got {text!r}") from None
+    if not 0 <= i < n:
+        raise ValueError(f"shard index must be in 0..{n - 1}, got {i}")
+    return i, n
+
+
+def load_rows(paths: list[Path]) -> list[dict]:
+    """Rows from jsonl files (missing files are skipped), one per (instance, system): a success beats an error."""
+    best: dict[tuple[str, str], dict] = {}
+    for path in map(Path, paths):
+        if not path.exists():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            key = (r["instance_id"], r["system"])
+            if key not in best or "error" in best[key]:
+                best[key] = r
+    return list(best.values())
+
+
+def rows_for(rows: list[dict], instances: list[dict]) -> list[dict]:
+    """Only rows for these instances, so a resumed run never reports leftovers from another sample."""
+    ids = {i["instance_id"] for i in instances}
+    return [r for r in rows if r["instance_id"] in ids]
+
+
+def done_pairs(rows: list[dict]) -> set[tuple[str, str]]:
+    return {(r["instance_id"], r["system"]) for r in rows if "error" not in r}
 
 
 def write_report(rows: list[dict], out_md: Path) -> str:
@@ -150,7 +200,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cache", default=str(Path.home() / ".cache" / "repolens" / "swebench"))
     p.add_argument("--embed-model", default="BAAI/bge-small-en-v1.5")
     p.add_argument("--model", help="LLM for the agent system")
+    p.add_argument("--shard", default="0/1", help="run part I of N of the sample, e.g. 0/4 (counted from 0)")
+    p.add_argument("--fresh", action="store_true", help="ignore rows already in the jsonl instead of resuming")
+    p.add_argument("--merge", nargs="+", metavar="JSONL", help="only write the report from these jsonl files")
     args = p.parse_args(argv)
+    out = Path(args.out)
+    if args.merge:
+        print(write_report(load_rows(args.merge), out))
+        return 0
+    shard_i, shard_n = parse_shard(args.shard)
 
     from datasets import load_dataset
 
@@ -160,15 +218,21 @@ def main(argv: list[str] | None = None) -> int:
     systems = args.systems.split(",")
     data = list(load_dataset(DATASET, split="test"))
     sample = random.Random(args.seed).sample(data, min(args.n, len(data)))
+    mine = shard(sample, shard_i, shard_n)
     needs_dense = any(s in ("dense", "hybrid", "hybrid+graph", "agent") for s in systems)
     encoder = load_encoder(args.embed_model) if needs_dense else None
     client = ChatClient(model=args.model) if "agent" in systems else None
-    out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     (out.parent / "localization_instances.txt").write_text("\n".join(i["instance_id"] for i in sample) + "\n")
-    with open(out.with_suffix(".jsonl"), "w", encoding="utf-8") as sink:
-        rows = run_localization(sample, systems, Path(args.cache), encoder, client,
-                                query_prefix_for(args.embed_model), args.embed_model if encoder else None,
-                                on_row=lambda r: (sink.write(json.dumps(r) + "\n"), sink.flush()))
-    print(write_report(rows, out))
+    jsonl = out.with_suffix(".jsonl")
+    if args.fresh:
+        jsonl.unlink(missing_ok=True)
+    skip = done_pairs(rows_for(load_rows([jsonl]), mine))
+    if skip:
+        print(f"resuming: {len(skip)} (instance, system) results already in {jsonl}", flush=True)
+    with open(jsonl, "a", encoding="utf-8") as sink:
+        run_localization(mine, systems, Path(args.cache), encoder, client,
+                         query_prefix_for(args.embed_model), args.embed_model if encoder else None,
+                         on_row=lambda r: (sink.write(json.dumps(r) + "\n"), sink.flush()), skip=skip)
+    print(write_report(rows_for(load_rows([jsonl]), mine), out))
     return 0

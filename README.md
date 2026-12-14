@@ -90,6 +90,11 @@ python scripts/check_questions.py                       # every gold range exist
 
 `--no-dense` on `index` gives keyword-only search with no embedding model download.
 
+The localization run resumes: re-run the same command after a crash or Ctrl+C and it skips results already in
+`results/localization.jsonl` (`--fresh` starts over). To run it in the cloud instead, push the repo to GitHub and
+start **Actions → localization benchmark → Run workflow**: it splits the sample across parallel jobs (`--shard I/N`)
+on free CPU runners and merges them (`--merge`) into a `localization-report` artifact.
+
 ## Repository layout
 
 ```
