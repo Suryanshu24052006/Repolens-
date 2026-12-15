@@ -1,0 +1,40 @@
+# Copy a finished localization benchmark's merged report into results/ on main.
+# Run from the Actions tab with the benchmark's run id, or push a tag named results-*
+# (that uses the default run id below).
+name: publish benchmark results
+on:
+  push:
+    tags: ["results-*"]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "run id of a finished 'localization benchmark' run"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      RUN_ID: ${{ inputs.run_id || '49331208925' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: localization-report
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: results
+      - name: commit the report
+        run: |
+          ls -la results
+          git config user.name "${GITHUB_ACTOR}"
+          git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+          git add results/localization.md results/localization.jsonl
+          git commit -m "Benchmark results from run ${RUN_ID}" || { echo "no changes"; exit 0; }
+          git push origin HEAD:main
