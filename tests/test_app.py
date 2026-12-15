@@ -39,3 +39,34 @@ def test_find_indexes_picks_folders_with_meta(tinyrepo, tmp_path):
     app = _load_app()
     assert app.find_indexes(tmp_path) == {"shop": str(tmp_path / "shop")}
     assert app.find_indexes(tmp_path / "missing") == {}
+
+
+def _asker(tinyrepo, client_factory, judge_factory=None):
+    from fakes import ScriptedClient  # noqa: F401  (fixture helpers live in tests/)
+    app = _load_app()
+    idx = RepoIndex.build(tinyrepo)
+    return app.Asker(lambda name: idx, client_factory, judge_factory or client_factory)
+
+
+def test_ask_falls_back_to_search_when_the_llm_fails(tinyrepo):
+    def broken():
+        class C:
+            model = "m"
+
+            def chat(self, messages, tools=None):
+                raise RuntimeError("Error code: 429 - Rate limit reached on requests per day (RPD)")
+        return C()
+    body, cites, trace = _asker(tinyrepo, broken)("tiny", "cart total price")
+    assert "Best-matching code" in body and cites
+    assert "agent is unavailable" in trace.lower()
+
+
+def test_ask_caches_repeat_questions_and_uses_a_separate_judge(tinyrepo):
+    from fakes import ScriptedClient, text_result
+    answers = ScriptedClient([text_result("Total is computed in `shop/cart.py:1-3`.")])
+    judge = ScriptedClient([text_result("SUPPORTED")])
+    ask = _asker(tinyrepo, lambda: answers, lambda: judge)
+    first = ask("tiny", "How is the total computed?")
+    again = ask("tiny", "  how is the total computed? ")
+    assert first == again
+    assert len(answers.calls) == 1 and len(judge.calls) == 1

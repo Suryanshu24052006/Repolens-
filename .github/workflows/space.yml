@@ -46,8 +46,11 @@ jobs:
           license: mit
           short_description: Ask a Python codebase; get cited, checkable answers
           ---
-          Search a Python codebase with hybrid BM25 + embedding retrieval. Source and benchmarks:
-          https://github.com/Suryanshu24052006/Repolens-
+          Ask a question about a Python codebase. An LLM agent searches, reads exact lines and follows the call
+          graph, then answers citing `file:line`; every cited claim is checked against those lines. Open the
+          Trace to see each tool call. Source and benchmarks: https://github.com/Suryanshu24052006/Repolens-
+
+          Runs on free-tier LLM quotas: when they are used up, the demo shows the best-matching code instead.
           EOF
           sed -i 's/^          //' space/requirements.txt space/README.md
           cd space

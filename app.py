@@ -40,12 +40,52 @@ def search_answer(idx, question: str, k: int = 8) -> tuple[str, list[str]]:
     return "\n".join([head, "", *rows]), cites
 
 
+class Asker:
+    """Answers one question: agent + claim checks, or search mode. Repeat questions come from a cache, and any LLM
+    failure (a free-tier quota running out, say) falls back to search results instead of an error page."""
+
+    def __init__(self, get_index, client_factory, judge_factory=None, cache_size: int = 256):
+        self.get, self.client_factory = get_index, client_factory
+        self.judge_factory = judge_factory or client_factory
+        self.cache: dict = {}
+        self.cache_size = cache_size
+
+    def __call__(self, repo: str, question: str) -> tuple[str, list[str], str]:
+        key = (repo, " ".join(question.lower().split()).rstrip("?"))
+        if key in self.cache:
+            return self.cache[key]
+        idx = self.get(repo)
+        client = self.client_factory()
+        if client is None:
+            body, cites = search_answer(idx, question)
+            return body, cites, f"Search mode: `{SEARCH_MODE}`"
+        try:
+            a = answer(question, idx, client)
+            if not a.found:
+                body = "**Not found in this repo.**"
+            else:
+                verdicts = verify(a, idx, self.judge_factory())
+                body = " ".join(v.claim.sentence + ("" if v.status == "supported" else " *(unverified)*")
+                                for v in verdicts) or a.text
+        except Exception as e:  # noqa: BLE001  a demo must degrade, not crash
+            body, cites = search_answer(idx, question)
+            return body, cites, f"The live agent is unavailable right now ({type(e).__name__}); showing search results."
+        cites = [str(c) for c in a.citations]
+        trace = "\n".join(f"{i}. `{s.tool}` {json.dumps(s.arguments)}" for i, s in enumerate(a.trace, 1))
+        cost = f"\n\n{a.prompt_tokens + a.completion_tokens} tokens, {a.seconds:.1f}s"
+        result = body, cites, (trace or "No tool calls.") + cost
+        if len(self.cache) >= self.cache_size:
+            self.cache.pop(next(iter(self.cache)))
+        self.cache[key] = result
+        return result
+
+
 def parse_indexes(spec: str) -> dict[str, str]:
     pairs = [p.split("=", 1) for p in spec.split(";") if "=" in p]
     return {k.strip(): v.strip() for k, v in pairs}
 
 
-def build_app(index_dirs: dict[str, str], client_factory) -> gr.Blocks:
+def build_app(index_dirs: dict[str, str], client_factory, judge_factory=None) -> gr.Blocks:
     cache: dict = {}
 
     def get(name):
@@ -60,27 +100,14 @@ def build_app(index_dirs: dict[str, str], client_factory) -> gr.Blocks:
         c = cs[0]
         return get(repo).read(c.path, c.start, c.end) or f"{c} is not a valid location in this repo"
 
+    asker = Asker(get, client_factory, judge_factory)
+
     def ask(repo, question):
         if not repo or not (question or "").strip():
             return "Pick a repo and type a question.", gr.update(choices=[], value=None), "", ""
-        idx = get(repo)
-        client = client_factory()
-        if client is None:
-            body, cites = search_answer(idx, question)
-            first = cites[0] if cites else None
-            return body, gr.update(choices=cites, value=first), show(repo, first), f"Search mode: `{SEARCH_MODE}`"
-        a = answer(question, idx, client)
-        if not a.found:
-            body = "**Not found in this repo.**"
-        else:
-            verdicts = verify(a, idx, client)
-            body = " ".join(v.claim.sentence + ("" if v.status == "supported" else " *(unverified)*")
-                            for v in verdicts) or a.text
-        cites = [str(c) for c in a.citations]
-        trace = "\n".join(f"{i}. `{s.tool}` {json.dumps(s.arguments)}" for i, s in enumerate(a.trace, 1))
-        cost = f"\n\n{a.prompt_tokens + a.completion_tokens} tokens, {a.seconds:.1f}s"
+        body, cites, trace = asker(repo, question)
         first = cites[0] if cites else None
-        return body, gr.update(choices=cites, value=first), show(repo, first), (trace or "No tool calls.") + cost
+        return body, gr.update(choices=cites, value=first), show(repo, first), trace
 
     with gr.Blocks(title="RepoLens") as demo:
         gr.Markdown("# RepoLens\nAsk about a Python repo. Every claim cites `file:line` and is checked against the code.")
@@ -102,7 +129,12 @@ def build_app(index_dirs: dict[str, str], client_factory) -> gr.Blocks:
 
 
 INDEXES = parse_indexes(os.environ.get("REPOLENS_INDEXES", "")) or find_indexes(Path(__file__).parent / "demo_indexes")
-demo = build_app(INDEXES, (lambda: ChatClient()) if os.environ.get("REPOLENS_API_KEY") else (lambda: None))
+if os.environ.get("REPOLENS_API_KEY"):
+    # The judge can run on a different model, so answering and checking draw on separate free-tier quotas.
+    judge_model = os.environ.get("REPOLENS_JUDGE_MODEL")
+    demo = build_app(INDEXES, lambda: ChatClient(), (lambda: ChatClient(model=judge_model)) if judge_model else None)
+else:
+    demo = build_app(INDEXES, lambda: None)
 
 if __name__ == "__main__":
     demo.launch()
