@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepoLens: does a code graph help an LLM answer questions about a repo?</title>
+<meta name="description" content="Agentic RAG for Python codebases with file:line citations and claim verification, benchmarked on SWE-bench Lite.">
+<style>
+:root{--bg:#fbfaf7;--fg:#1f1e1b;--muted:#5f5e5a;--line:#e3e1da;--card:#fff;--accent:#534ab7;--accent-bg:#eeedfe;--teal:#0f6e56;--teal-bg:#e1f5ee;--gray-bg:#f1efe8;--bar:#b4b2a9;--best:#534ab7}
+@media (prefers-color-scheme:dark){:root{--bg:#191917;--fg:#ecebe6;--muted:#a8a69f;--line:#34332f;--card:#22221f;--accent:#afa9ec;--accent-bg:#2b2952;--teal:#5dcaa5;--teal-bg:#0d3a2f;--gray-bg:#2c2c2a;--bar:#5f5e5a;--best:#afa9ec}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:48px 20px 64px}
+h1{font-size:34px;line-height:1.2;margin:0 0 12px;font-weight:650}
+h2{font-size:22px;margin:56px 0 12px;font-weight:600}
+p{margin:0 0 14px}
+.lede{font-size:18px;color:var(--muted);max-width:680px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 8px}
+.btn{display:inline-block;padding:9px 16px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none;font-weight:500;background:var(--card)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.btn:hover{border-color:var(--accent)}
+.tag{display:inline-block;font-size:13px;padding:2px 10px;border-radius:99px;background:var(--accent-bg);color:var(--accent);margin:0 6px 6px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.card h3{margin:0 0 6px;font-size:16px}
+.card p{margin:0;color:var(--muted);font-size:15px}
+.stat{font-size:30px;font-weight:650;color:var(--accent);line-height:1.1}
+svg text{font-family:inherit}
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;overflow-x:auto}
+.chart-row{display:grid;grid-template-columns:150px 1fr 52px;align-items:center;gap:10px;margin:8px 0;font-size:15px}
+.track{height:22px;background:var(--gray-bg);border-radius:4px;overflow:hidden}
+.fill{height:100%;background:var(--bar);border-radius:4px;transition:width .5s}
+.fill.best{background:var(--best)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:6px 0 12px}
+.seg button{border:0;background:var(--card);color:var(--fg);padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+.note{font-size:14px;color:var(--muted)}
+pre{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;overflow-x:auto;font-size:14px;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+ul{padding-left:20px}li{margin:6px 0}
+footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<span class="tag">Agentic RAG</span><span class="tag">Hybrid search</span><span class="tag">SWE-bench Lite</span>
+<h1>RepoLens: does a code graph actually help an LLM answer questions about a repo?</h1>
+<p class="lede">Ask a question about any Python codebase and get an answer that cites <code>file:line</code> for every claim. Each claim is then checked against the lines it cites. Every design choice is measured on real GitHub bug reports, with significance tests.</p>
+<div class="btns">
+<a class="btn primary" href="https://github.com/Suryanshu24052006/Repolens-">View the code on GitHub</a>
+<a class="btn" href="https://gitdiagram.com/Suryanshu24052006/Repolens-">Interactive architecture diagram</a>
+<a class="btn" href="#results">See the results</a>
+</div>
+
+<h2>How it works</h2>
+<p>The repo is indexed once. Then, for every question, an LLM agent searches, reads exact lines and follows the call graph before answering.</p>
+<div class="diagram">
+<svg viewBox="0 0 680 300" width="100%" role="img" aria-labelledby="dt dd"><title id="dt">RepoLens pipeline</title><desc id="dd">Indexing: a Python repo is chunked with ast and indexed with BM25, embeddings and a call graph. Answering: a question goes to an agent loop, which produces an answer citing file and line, then a verifier checks each claim.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="currentColor" stroke-width="1.5"/></marker></defs>
+<g style="color:var(--muted)" stroke="currentColor" fill="none" stroke-width="1"><line x1="212" y1="68" x2="236" y2="68" marker-end="url(#a)"/><line x1="412" y1="68" x2="446" y2="68" marker-end="url(#a)"/><path d="M545 98 L545 150 L260 150 L260 196" marker-end="url(#a)"/><line x1="152" y1="228" x2="171" y2="228" marker-end="url(#a)"/><line x1="347" y1="228" x2="364" y2="228" marker-end="url(#a)"/><line x1="505" y1="228" x2="521" y2="228" marker-end="url(#a)"/></g>
+<g font-size="14" text-anchor="middle">
+<rect x="40" y="40" width="170" height="56" rx="8" fill="var(--gray-bg)" stroke="var(--line)"/><text x="125" y="63" fill="var(--fg)" font-weight="600">Python repo</text><text x="125" y="83" fill="var(--muted)" font-size="12">Folder or GitHub URL</text>
+<rect x="240" y="40" width="170" height="56" rx="8" fill="var(--accent-bg)" stroke="var(--accent)" stroke-width=".5"/><text x="325" y="63" fill="var(--accent)" font-weight="600">Chunk with ast</text><text x="325" y="83" fill="var(--accent)" font-size="12">Functions, classes</text>
+<rect x="450" y="40" width="190" height="56" rx="8" fill="var(--accent-bg)" stroke="var(--accent)" stroke-width=".5"/><text x="545" y="63" fill="var(--accent)" font-weight="600">Index</text><text x="545" y="83" fill="var(--accent)" font-size="12">BM25 + vectors + graph</text>
+<rect x="40" y="200" width="110" height="56" rx="8" fill="var(--gray-bg)" stroke="var(--line)"/><text x="95" y="223" fill="var(--fg)" font-weight="600">Question</text><text x="95" y="243" fill="var(--muted)" font-size="12">Plain English</text>
+<rect x="175" y="200" width="170" height="56" rx="8" fill="var(--teal-bg)" stroke="var(--teal)" stroke-width=".5"/><text x="260" y="223" fill="var(--teal)" font-weight="600">Agent loop</text><text x="260" y="243" fill="var(--teal)" font-size="12">Search, read, follow</text>
+<rect x="368" y="200" width="135" height="56" rx="8" fill="var(--teal-bg)" stroke="var(--teal)" stroke-width=".5"/><text x="435" y="223" fill="var(--teal)" font-weight="600">Cited answer</text><text x="435" y="243" fill="var(--teal)" font-size="12">file:line per claim</text>
+<rect x="525" y="200" width="115" height="56" rx="8" fill="var(--teal-bg)" stroke="var(--teal)" stroke-width=".5"/><text x="582" y="223" fill="var(--teal)" font-weight="600">Verifier</text><text x="582" y="243" fill="var(--teal)" font-size="12">Checks claims</text>
+<text x="215" y="288" fill="var(--accent)" font-size="12">■ Once per repo</text><text x="440" y="288" fill="var(--teal)" font-size="12">■ Every question</text>
+</g></svg>
+</div>
+<div class="grid" style="margin-top:14px">
+<div class="card"><h3>Hybrid search</h3><p>BM25 on split code identifiers (<code>applyTax</code> → <code>apply tax</code>) fused with embeddings using reciprocal rank fusion.</p></div>
+<div class="card"><h3>Code graph</h3><p>Import and call edges built with Python's <code>ast</code>, so the agent can jump from a function to its callers and callees.</p></div>
+<div class="card"><h3>Checked citations</h3><p>Every sentence must cite <code>file:line</code> or say <code>NOT FOUND</code>. A judge marks each claim supported, unsupported or invalid.</p></div>
+</div>
+
+<h2 id="results">Results</h2>
+<p>Given only a real GitHub issue, does search find the code that the merged fix changed? Scores are the share of issues where a changed file or function appears in the top results.</p>
+<div class="seg" role="group" aria-label="Metric">
+<button aria-pressed="true" data-m="f5">File in top 5</button><button aria-pressed="false" data-m="f10">File in top 10</button><button aria-pressed="false" data-m="c10">Function in top 10</button>
+</div>
+<div id="chart"></div>
+<p class="note">Preliminary: 18 of 100 sampled SWE-bench Lite issues, bge-small embeddings. With 18 issues the gaps are not yet statistically significant (paired randomization test).</p>
+<div class="grid" style="margin-top:18px">
+<div class="card"><div class="stat">+17 pts</div><p>Hybrid search over keyword-only BM25 for finding the right file in the top 5.</p></div>
+<div class="card"><div class="stat">No gain</div><p>Adding call-graph neighbours did not improve retrieval; function-level recall dropped.</p></div>
+<div class="card"><div class="stat">&lt; 1 in 3</div><p>Issues where even the best system ranks a changed function in its top 10.</p></div>
+</div>
+
+<h2>Try it</h2>
+<pre><code>pip install -e ".[embed,demo]"
+repolens index https://github.com/Suryanshu24052006/finseek --out ix/finseek
+repolens ask "How are hard negatives mined?" --index ix/finseek
+REPOLENS_INDEXES="finseek=ix/finseek" python app.py   # Gradio demo</code></pre>
+<p class="note">Answers need any OpenAI-compatible LLM endpoint, set with <code>REPOLENS_BASE_URL</code>, <code>REPOLENS_API_KEY</code> and <code>REPOLENS_MODEL</code>. Search and the benchmark run without one.</p>
+
+<h2>Built with</h2>
+<ul>
+<li>Python, scikit-learn BM25, sentence-transformers, NumPy, Gradio</li>
+<li>LLM tool calling over any OpenAI-compatible API; no LangChain, no vector database</li>
+<li>48 offline tests in CI; the benchmark resumes after a crash and runs as 20 parallel GitHub Actions jobs</li>
+</ul>
+
+<footer>RepoLens by <a href="https://github.com/Suryanshu24052006">Suryanshu Gautam Chandel</a> · MIT licence</footer>
+</main>
+<script>
+const data={f5:[["BM25",50.0],["Dense",55.6],["Hybrid",66.7],["Hybrid + graph",66.7]],f10:[["BM25",66.7],["Dense",66.7],["Hybrid",83.3],["Hybrid + graph",77.8]],c10:[["BM25",20.8],["Dense",29.2],["Hybrid",29.2],["Hybrid + graph",23.6]]};
+function draw(m){const rows=data[m],best=Math.max(...rows.map(r=>r[1]));document.getElementById('chart').innerHTML=rows.map(([n,v])=>`<div class="chart-row"><span>${n}</span><div class="track"><div class="fill${v===best?' best':''}" style="width:${v}%"></div></div><b>${v.toFixed(1)}%</b></div>`).join('')}
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));draw(b.dataset.m)});
+draw('f5');
+</script>
+</body>
+</html>
