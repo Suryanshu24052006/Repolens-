@@ -87,6 +87,23 @@ cited claim against the lines it cites. Raw rows: [`results/answering_qwen.jsonl
   resumes from its log and stops cleanly at a daily quota). Whole-repo-in-context could not run: one request exceeds
   the free tier's 8,000 tokens per minute.
 
+### Stress test and sample-project check
+
+[`scripts/stress_core.py`](scripts/stress_core.py) needs no LLM and reruns on every push in CI (full report:
+[results/stress.md](results/stress.md)).
+
+- **Sample project with known answers** (a small bank app, 8 questions): hybrid search ranks the right function
+  first for 7 and in the top 3 for all 8; keyword search alone misses one ("what stops a withdrawal going below the
+  minimum balance" ranks 4th).
+- **Load:** 1,000 queries, including 14 hostile ones (empty, 5,000 characters, SQL and script injection, path
+  traversal, emoji, Japanese), through all four search modes on 16 threads: **0 errors**, every returned
+  `file:line` range real. One search takes 0.1 ms (keyword) to about 20 ms (hybrid) on a laptop CPU.
+- **Fuzzing:** 500 malformed tool calls to the agent's tools: **0 crashes**; each comes back as an error message
+  the model can read and recover from.
+- **Bug it found:** the call graph missed calls on typed parameters (`def transfer(src: Account)` then
+  `src.withdraw()`). Fixed using the type annotation, with a regression test. The localization numbers above were
+  measured before this fix.
+
 ## How it works
 
 ```mermaid

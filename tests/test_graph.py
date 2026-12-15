@@ -27,3 +27,16 @@ def test_unresolved_name_links_to_few_definitions_only(tmp_path):
     g = CodeGraph.build(chunks)
     assert dict(g.neighbors("b.py::go")).get("c.py::solo") == "calls"   # 1 candidate: linked
     assert not any(r == "calls" for _, r in g.neighbors("a.py::run"))  # 4 candidates: none
+
+
+def test_method_call_on_annotated_parameter_is_linked():
+    from repolens.chunking import chunk_file
+    files = {
+        "bank/accounts.py": "class Account:\n    def withdraw(self, x):\n        return x\n\n"
+                            "    def deposit(self, x):\n        return x\n",
+        "bank/transfer.py": "from .accounts import Account\n\n\ndef transfer(src: Account, dst: 'Account', amount):\n"
+                            "    src.withdraw(amount)\n    dst.deposit(amount)\n    amount.deposit(1)\n",
+    }
+    chunks = [c for p, s in files.items() for c in chunk_file(p, s)]
+    calls = {t for t, r in CodeGraph.build(chunks).neighbors("bank/transfer.py::transfer") if r == "calls"}
+    assert calls == {"bank/accounts.py::Account.withdraw", "bank/accounts.py::Account.deposit"}

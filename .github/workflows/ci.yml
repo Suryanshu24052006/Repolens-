@@ -17,3 +17,5 @@ jobs:
       - name: JavaScript tests (browser agent and proxy)
         if: matrix.python-version == '3.12'
         run: node --test site/agent.test.mjs worker/worker.test.mjs
+      - name: Stress test and sample-project check (keyword search, no model download)
+        run: python scripts/stress_core.py --bm25-only --queries 300 --out stress.md

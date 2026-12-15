@@ -127,14 +127,35 @@ class CodeGraph:
                     continue
                 local = {**imports, **_import_map(tree, mod, is_pkg)}
                 cls_name = c.qualname.split(".")[0] if c.kind == "method" else None
+                types = cls._param_types(tree, local, mod, path, qual, by_id, by_name)
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Call):
-                        for target in cls._resolve(node.func, local, mod, path, cls_name, qual, by_id, by_name):
+                        for target in cls._resolve(node.func, local, mod, path, cls_name, qual, by_id, by_name, types):
                             g._add(c.id, target, "calls")
         return g
 
+    @classmethod
+    def _param_types(cls, tree, local, mod, path, qual, by_id, by_name) -> dict[str, Chunk]:
+        """Parameters annotated with a class we can resolve (`src: Account` or `src: "Account"`) -> that class."""
+        types = {}
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs:
+                ann = a.annotation
+                if isinstance(ann, ast.Constant) and isinstance(ann.value, str):
+                    try:
+                        ann = ast.parse(ann.value, mode="eval").body
+                    except SyntaxError:
+                        continue
+                if isinstance(ann, (ast.Name, ast.Attribute)):
+                    hits = [by_id[t] for t in cls._resolve(ann, local, mod, path, None, qual, by_id, by_name)]
+                    if len(hits) == 1 and hits[0].kind == "class":
+                        types[a.arg] = hits[0]
+        return types
+
     @staticmethod
-    def _resolve(func, local, mod, path, cls_name, qual, by_id, by_name) -> list[str]:
+    def _resolve(func, local, mod, path, cls_name, qual, by_id, by_name, types=None) -> list[str]:
         if isinstance(func, ast.Name):
             name = func.id
             if name in local:
@@ -147,6 +168,9 @@ class CodeGraph:
             owner, attr = func.value.id, func.attr
             if owner == "self" and cls_name:
                 cid = f"{path}::{cls_name}.{attr}"
+                return [cid] if cid in by_id else []
+            if types and owner in types:
+                cid = f"{types[owner].path}::{types[owner].qualname}.{attr}"
                 return [cid] if cid in by_id else []
             if owner in local and f"{local[owner]}.{attr}" in qual:
                 return [qual[f"{local[owner]}.{attr}"]]
