@@ -1,7 +1,9 @@
 # RepoLens: does a code graph actually help an LLM answer questions about a repo?
 
 [![tests](https://github.com/Suryanshu24052006/Repolens-/actions/workflows/ci.yml/badge.svg)](https://github.com/Suryanshu24052006/Repolens-/actions/workflows/ci.yml)
-![python](https://img.shields.io/badge/python-3.10%2B-blue)
+![python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)
+![benchmark](https://img.shields.io/badge/SWE--bench%20Lite-100%20issues-purple)
+[![ruff](https://img.shields.io/badge/lint-ruff-261230)](https://github.com/astral-sh/ruff)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 **[Live demo + project website](https://suryanshu24052006.github.io/Repolens-/)** (runs in your browser, no sign-up) · **[Interactive architecture diagram (GitDiagram)](https://gitdiagram.com/Suryanshu24052006/Repolens-)**
@@ -62,10 +64,12 @@ intervals, and how many issues each system won and lost
 - **Function-level localization is about half solved.** The best system ranks a changed function in its top 10 for
   49% of issues; file-level search is far more reliable.
 
-**Answering benchmark** (30 hand-written questions with gold `file:line` ranges, 3 unanswerable): built and
-unit-tested, not yet run. It needs an LLM endpoint (`REPOLENS_*` variables) and compares the agent with
-one-shot RAG and whole-repo-in-context on citation accuracy, supported-claim rate, correct `NOT FOUND`,
-tokens and cost.
+**Answering benchmark** (30 hand-written questions with gold `file:line` ranges, 3 unanswerable): compares the
+agent with one-shot RAG on citation accuracy, supported-claim rate, correct `NOT FOUND`, tokens and latency, on
+open-weight models served by Groq. The first live run against a strict provider exposed three failure modes that
+offline tests had missed, each now fixed with a regression test: a model calling `read` without line numbers, a
+model calling a tool after being told to answer, and free-tier rate limits (the client now waits as asked, and the
+benchmark resumes from its log and stops cleanly at a daily quota).
 
 ## How it works
 
