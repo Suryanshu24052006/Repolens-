@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      HF_SPACE: ${{ vars.HF_SPACE }}
+      HF_SPACE: ${{ vars.HF_SPACE || secrets.HF_SPACE }}
     steps:
       - name: skip when not configured
         if: env.HF_TOKEN == '' || env.HF_SPACE == ''
