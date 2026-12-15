@@ -348,9 +348,10 @@ document.querySelectorAll('[data-repo]').forEach(b => b.onclick = () => { repo =
   document.querySelectorAll('[data-repo]').forEach(x => x.setAttribute('aria-pressed', x === b)); chips(); typeAndRun(EXAMPLES[repo][0]); });
 $('qf').onsubmit = e => { e.preventDefault(); run($('q').value); };
 chips();
+$('q').value = EXAMPLES[repo][0]; run(EXAMPLES[repo][0]);
 // reveal on scroll, count-up stats, start the demo when it comes into view
 const io = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; e.target.classList.add('in'); io.unobserve(e.target);
-  if (e.target.id === 'demo') typeAndRun(EXAMPLES[repo][0]);
+  if (e.target.id === 'demo' && $('q').value === EXAMPLES[repo][0]) typeAndRun(EXAMPLES[repo][0]);
   if (e.target.classList.contains('stats') && !reduce) e.target.querySelectorAll('b[data-to]').forEach(b => { const to = +b.dataset.to, dec = +(b.dataset.dec || 0), t0 = performance.now();
     const step = t => { const k = Math.min(1, (t - t0) / 1200), v = to * (1 - Math.pow(1 - k, 3));
       b.textContent = (b.dataset.pre || '') + v.toFixed(dec) + (b.dataset.suf || ''); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }); }), {threshold: .15});
