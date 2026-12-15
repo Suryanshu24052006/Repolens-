@@ -255,6 +255,13 @@ footer a{color:var(--muted)}
 <div class="card"><b>Graph: no gain</b><p>Adding call-graph neighbours changed nothing measurable (p = 0.50). Issues describe symptoms, and a matching function's neighbours are rarely where the fix lands.</p></div>
 <div class="card"><b>Functions: half solved</b><p>The best system ranks a changed function in its top 10 for 49% of issues; finding the right file is far more reliable.</p></div>
 </div>
+<h3 style="margin:34px 0 4px">The agent: answers you can check</h3>
+<p class="sub" style="margin:0">Interim: 18 of 30 hand-written questions, <code>qwen3.8-27b</code> on Groq. Every cited claim is judged against the lines it cites.</p>
+<div class="find">
+<div class="card"><b>Better grounded</b><p>52% of the agent's claims are supported by the lines it cites, against 42% for one-shot RAG: +9.9 points, 11 wins and 3 losses. Not yet significant at 18 questions (p = 0.21).</p></div>
+<div class="card"><b>Always cites the fix</b><p>The agent's citations hit the gold lines on all 18 questions (one-shot: 94%), by searching, reading exact lines and following the call graph.</p></div>
+<div class="card"><b>At a price</b><p>2.5&times; the tokens and 2.7&times; the time of one-shot RAG. About half of cited claims fail the check for both systems, which is why every claim is verified.</p></div>
+</div>
 </section>
 
 <section id="build" class="reveal">

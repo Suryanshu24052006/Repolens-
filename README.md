@@ -20,6 +20,8 @@
   changed?) and **answering** on hand-written questions with gold line ranges.
 - **Finding:** on 100 SWE-bench Lite issues, hybrid search beats BM25 by +15 points file recall@5 (p = 0.0004),
   while adding the code graph does *not* help (p = 0.50) ([results](#results)).
+- **Agent (interim, 18 questions):** its claims are supported by the cited lines 52% of the time vs 42% for
+  one-shot RAG, at 2.5× the tokens ([answering results](#results)).
 - No LangChain, no vector database: every retrieval step is a few readable lines. 56 offline tests and a
   ruff lint run in CI, and the benchmark resumes after a crash and shards across parallel GitHub Actions jobs.
 
@@ -66,12 +68,24 @@ intervals, and how many issues each system won and lost
 - **Function-level localization is about half solved.** The best system ranks a changed function in its top 10 for
   49% of issues; file-level search is far more reliable.
 
-**Answering benchmark** (30 hand-written questions with gold `file:line` ranges, 3 unanswerable): compares the
-agent with one-shot RAG on citation accuracy, supported-claim rate, correct `NOT FOUND`, tokens and latency, on
-open-weight models served by Groq. The first live run against a strict provider exposed three failure modes that
-offline tests had missed, each now fixed with a regression test: a model calling `read` without line numbers, a
-model calling a tool after being told to answer, and free-tier rate limits (the client now waits as asked, and the
-benchmark resumes from its log and stops cleanly at a daily quota).
+**Answering benchmark: the agent** (interim: 18 of 30 hand-written questions so far, one model; the run continues
+daily within Groq's free-tier limits). Each answer must cite `file:line`; a second model (`gpt-oss-20b`) judges every
+cited claim against the lines it cites. Raw rows: [`results/answering_qwen.jsonl`](results/answering_qwen.jsonl).
+
+| `qwen3.8-27b` on 18 questions | Citation hits gold | Claims supported by cited lines | Tokens / answer | Seconds / answer |
+| --- | --- | --- | --- | --- |
+| One-shot RAG (hybrid top 8, one call) | 94.4% | 42.4% | 2,254 | 16.0 |
+| **Agent** (search / read / neighbors tools) | **100%** | **52.3%** | 5,691 | 42.8 |
+
+- **The agent's claims are better grounded:** +9.9 points supported claims, winning on 11 questions and losing on 3,
+  but with 18 questions the gap is not yet significant (95% CI [−4.8, +23.8], p = 0.21). It costs 2.5× the tokens.
+- **About half of cited claims fail the check for both systems.** A correct citation is not a correct claim, which is
+  why every claim is verified: the checker flags each unsupported sentence instead of trusting the citation.
+- **Hardening from the live run.** The first run against a strict provider exposed three failure modes that offline
+  tests had missed, each now fixed with a regression test: a model calling `read` without line numbers, a model
+  calling a tool after being told to answer, and free-tier rate limits (the client waits as asked, and the benchmark
+  resumes from its log and stops cleanly at a daily quota). Whole-repo-in-context could not run: one request exceeds
+  the free tier's 8,000 tokens per minute.
 
 ## How it works
 
@@ -157,8 +171,8 @@ tests/         offline unit tests with a tiny fixture repo and a scripted LLM
 - Call resolution is by name; dynamic dispatch, decorators that wrap calls and `getattr` are missed.
 - A SWE-bench gold patch shows where one fix went, not every relevant location, so localization
   recall is a lower bound.
-- The claim judge is itself an LLM and has not yet been validated against hand labels; until the answering
-  benchmark runs, the agent's answer quality is unmeasured. Only retrieval is benchmarked so far.
+- The claim judge is itself an LLM (`gpt-oss-20b`) and has not yet been validated against hand labels.
+- Answering results are interim (18 questions, one model) until the daily free-tier runs finish.
 - The question set currently covers finseek only (30 questions); requests and click are next.
 
 ## Prior art
