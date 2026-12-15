@@ -8,11 +8,11 @@
 <meta property="og:title" content="RepoLens: ask a codebase, get answers you can check">
 <meta property="og:description" content="Agentic code RAG with checked file:line citations, benchmarked on real GitHub bug reports.">
 <style>
-:root{--bg:#fbfaf7;--bg2:#f3f1ea;--fg:#1d1c1a;--muted:#5f5e5a;--faint:#8a8880;--line:#e4e1d8;--card:#ffffff;--accent:#534ab7;--accent2:#3c3489;--accent-bg:#eeedfe;--teal:#0f6e56;--teal-bg:#e1f5ee;--bar:#cfccc2;--code-bg:#1d1c1a;--code-fg:#e9e7df;--code-dim:#8a8880;--shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06)}
-@media (prefers-color-scheme:dark){:root{--bg:#141412;--bg2:#1b1b19;--fg:#edece7;--muted:#a9a79f;--faint:#7c7a73;--line:#2f2e2a;--card:#1f1f1c;--accent:#afa9ec;--accent2:#cecbf6;--accent-bg:#26244a;--teal:#5dcaa5;--teal-bg:#0f322a;--bar:#45443f;--code-bg:#0e0e0d;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35)}}
+:root{--page:linear-gradient(160deg,#e9e7fd 0%,#f6f4ff 28%,#eef8f3 62%,#fdf0ea 100%);--bg:#fbfaf7;--bg2:#f3f1ea;--fg:#1d1c1a;--muted:#5f5e5a;--faint:#8a8880;--line:#e4e1d8;--card:#ffffff;--accent:#534ab7;--accent2:#3c3489;--accent-bg:#eeedfe;--teal:#0f6e56;--teal-bg:#e1f5ee;--bar:#cfccc2;--code-bg:#1d1c1a;--code-fg:#e9e7df;--code-dim:#8a8880;--shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06)}
+@media (prefers-color-scheme:dark){:root{--page:linear-gradient(160deg,#1d1a42 0%,#151427 32%,#0f2420 68%,#2a160f 100%);--bg:#141412;--bg2:#1b1b19;--fg:#edece7;--muted:#a9a79f;--faint:#7c7a73;--line:#2f2e2a;--card:#1f1f1c;--accent:#afa9ec;--accent2:#cecbf6;--accent-bg:#26244a;--teal:#5dcaa5;--teal-bg:#0f322a;--bar:#45443f;--code-bg:#0e0e0d;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35)}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:radial-gradient(900px 520px at 8% -8%,rgba(127,119,221,.28),transparent 62%),radial-gradient(800px 480px at 96% 2%,rgba(29,158,117,.22),transparent 60%),radial-gradient(700px 400px at 50% 38%,rgba(216,90,48,.07),transparent 65%),var(--bg);background-repeat:no-repeat;color:var(--fg);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:radial-gradient(900px 520px at 8% -8%,rgba(127,119,221,.28),transparent 62%),radial-gradient(800px 480px at 96% 2%,rgba(29,158,117,.22),transparent 60%),radial-gradient(700px 400px at 50% 38%,rgba(216,90,48,.07),transparent 65%),var(--page);background-attachment:fixed;color:var(--fg);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 a{color:var(--accent)}
 code,pre{font-family:ui-monospace,SFMono-Regular,"Cascadia Code",Consolas,monospace}
 .wrap{max-width:1040px;margin:0 auto;padding:0 24px}
