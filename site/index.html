@@ -184,7 +184,7 @@ footer a{color:var(--muted)}
 </div>
 
 <div class="stats reveal">
-<div><b data-to="17" data-pre="+" data-suf=" pts">+17 pts</b><span>hybrid search over BM25, file recall@5</span></div>
+<div><b data-to="15" data-pre="+" data-suf=" pts">+15 pts</b><span>hybrid over BM25 on 100 real issues (p = 0.0004)</span></div>
 <div><b data-to="200" data-pre="0 / ">0 / 200</b><span>errors under 20 concurrent users</span></div>
 <div><b data-to="2.8" data-dec="1" data-suf=" s">2.8 s</b><span>95th-percentile response time</span></div>
 <div><b data-to="50">50</b><span>offline tests run in CI</span></div>
@@ -248,12 +248,12 @@ footer a{color:var(--muted)}
 <div class="panel">
 <div class="seg" role="group" aria-label="Metric"><button aria-pressed="true" data-m="f5">File in top 5</button><button aria-pressed="false" data-m="f10">File in top 10</button><button aria-pressed="false" data-m="c10">Function in top 10</button></div>
 <div id="chart"></div>
-<p class="note">Preliminary: 18 of 100 sampled issues, bge-small embeddings. With 18 issues the gaps are not yet statistically significant (paired randomization test).</p>
+<p class="note">100 randomly sampled SWE-bench Lite issues, bge-small embeddings, run as 20 parallel GitHub Actions jobs. Hybrid vs BM25 on file recall@5: p = 0.0004 (paired randomization test). Graph vs no graph: p = 0.50.</p>
 </div>
 <div class="find">
-<div class="card"><b>Hybrid wins</b><p>Fusing BM25 with embeddings finds the right file in the top 5 for 67% of issues, against 50% for keywords alone.</p></div>
-<div class="card"><b>Graph: no gain</b><p>Adding call-graph neighbours did not help. Issues describe symptoms, and a matching function's neighbours are rarely where the fix lands.</p></div>
-<div class="card"><b>Functions are hard</b><p>Even the best system ranks a changed function in its top 10 for under a third of issues.</p></div>
+<div class="card"><b>Hybrid wins</b><p>Fusing BM25 with embeddings finds the right file in the top 5 for 79% of issues, against 64% for keywords alone, and the gap is significant (p = 0.0004).</p></div>
+<div class="card"><b>Graph: no gain</b><p>Adding call-graph neighbours changed nothing measurable (p = 0.50). Issues describe symptoms, and a matching function's neighbours are rarely where the fix lands.</p></div>
+<div class="card"><b>Functions: half solved</b><p>The best system ranks a changed function in its top 10 for 49% of issues; finding the right file is far more reliable.</p></div>
 </div>
 </section>
 
@@ -297,7 +297,7 @@ python app.py                      <span class="c"># Gradio demo on http://127.0
 </footer>
 
 <script>
-const data={f5:[["BM25",50.0],["Dense",55.6],["Hybrid",66.7],["Hybrid + graph",66.7]],f10:[["BM25",66.7],["Dense",66.7],["Hybrid",83.3],["Hybrid + graph",77.8]],c10:[["BM25",20.8],["Dense",29.2],["Hybrid",29.2],["Hybrid + graph",23.6]]};
+const data={f5:[["BM25",64.0],["Dense",70.0],["Hybrid",79.0],["Hybrid + graph",77.0]],f10:[["BM25",74.0],["Dense",81.0],["Hybrid",84.0],["Hybrid + graph",83.0]],c10:[["BM25",37.8],["Dense",43.4],["Hybrid",48.8],["Hybrid + graph",47.5]]};
 const chart=document.getElementById('chart');
 function draw(m){const rows=data[m],best=Math.max(...rows.map(r=>r[1]));chart.innerHTML=rows.map(([n,v])=>`<div class="row"><span class="name">${n}</span><div class="track"><div class="fill${v===best?' best':''}" style="width:0" data-w="${v}"></div></div><span class="v">${v.toFixed(1)}%</span></div>`).join('');requestAnimationFrame(()=>chart.querySelectorAll('.fill').forEach(f=>f.style.width=f.dataset.w+'%'))}
 document.querySelectorAll('.seg button[data-m]').forEach(b=>b.onclick=()=>{document.querySelectorAll('.seg button[data-m]').forEach(x=>x.setAttribute('aria-pressed',x===b));draw(b.dataset.m)});

@@ -14,8 +14,8 @@
 - Two benchmarks measure whether the graph and the agent are worth their cost, with paired
   significance tests: **localization** on SWE-bench Lite (does it find the code a real fix
   changed?) and **answering** on hand-written questions with gold line ranges.
-- **Finding so far:** hybrid search beats BM25 by +17 points file recall@5, while adding the code graph
-  does *not* help ([results](#results)).
+- **Finding:** on 100 SWE-bench Lite issues, hybrid search beats BM25 by +15 points file recall@5 (p = 0.0004),
+  while adding the code graph does *not* help (p = 0.50) ([results](#results)).
 - No LangChain, no vector database: every retrieval step is a few readable lines. 48 offline tests run in
   CI, and the benchmark resumes after a crash and shards across parallel GitHub Actions jobs.
 
@@ -25,29 +25,33 @@ retrieval better than plain RAG, by how much, and is the difference real?**
 
 ## Results
 
-> **Preliminary:** 18 of 100 sampled SWE-bench Lite issues so far (bge-small embeddings, k = 50 candidates).
-> The full 100-issue run is in progress on GitHub Actions; this table will be replaced by its numbers.
-
-**Localization**: given only the issue text, does search find the code that the merged fix changed?
-Recall@k is the share of issues where a changed file (or function) appears in the top k results.
+**Localization** on 100 randomly sampled SWE-bench Lite issues (seed 0; bge-small embeddings; 20 parallel
+GitHub Actions jobs, [run](https://github.com/Suryanshu24052006/Repolens-/actions/runs/49331208925); raw rows in
+[`results/localization.jsonl`](results/localization.jsonl)). Given only the issue text, does search find the code the
+merged fix changed? Recall@k is the share of issues where a changed file (or function) is in the top k.
 
 | System | File R@1 | File R@5 | File R@10 | Function R@10 | Function MRR@10 |
 | --- | --- | --- | --- | --- | --- |
-| BM25 (code tokens) | 22.2 | 50.0 | 66.7 | 20.8 | 14.7 |
-| Dense (bge-small) | 22.2 | 55.6 | 66.7 | 29.2 | 13.5 |
-| **Hybrid (RRF)** | 22.2 | **66.7** | **83.3** | **29.2** | 12.7 |
-| Hybrid + graph | 22.2 | 66.7 | 77.8 | 23.6 | 11.4 |
+| BM25 (code tokens) | 37.0 | 64.0 | 74.0 | 37.8 | 24.8 |
+| Dense (bge-small) | 38.0 | 70.0 | 81.0 | 43.4 | 28.9 |
+| **Hybrid (RRF)** | **47.0** | **79.0** | **84.0** | **48.8** | **30.8** |
+| Hybrid + graph | 47.0 | 77.0 | 83.0 | 47.5 | 29.7 |
 
-**What the numbers say so far**
-- **Hybrid search is the best retriever.** Fusing BM25 and embeddings finds the right file in the top 5 for
-  67% of issues, against 50% for BM25 alone (+17 points), and in the top 10 for 83% (+17 points).
-- **The call/import graph did not help.** Interleaving graph neighbours into the hybrid results lowered
-  function-level recall (29.2 → 23.6) and file recall@10 (83.3 → 77.8). Issues describe symptoms, and the
-  neighbours of a matching function are usually not where the fix lands.
-- **Finding the exact function is hard.** Even the best system puts a changed function in its top 10 for
-  under a third of issues; file-level search is far more reliable.
-- With 18 paired issues none of these differences is significant yet (paired randomization test,
-  p = 0.45 for hybrid vs BM25 on File R@5); the full run will settle it.
+Paired randomization tests over the 100 issues:
+
+| Comparison | File R@5 | Function MRR@10 |
+| --- | --- | --- |
+| Hybrid vs BM25 | +15.0 points, **p = 0.0004** | +6.0 points, p = 0.071 |
+| Hybrid + graph vs hybrid | −2.0 points, p = 0.50 | −1.1 points, p = 0.31 |
+
+**What the numbers say**
+- **Hybrid search is clearly the best retriever.** Fusing BM25 and embeddings puts a changed file in the top 5 for
+  79% of issues, against 64% for BM25 alone: +15 points, significant at p < 0.001. It also wins at rank 1 (47% vs 37%).
+- **The call/import graph does not help retrieval.** Interleaving graph neighbours into the hybrid results changes
+  nothing measurable (−2 points, p = 0.50). Issues describe symptoms, and the neighbours of a matching function are
+  usually not where the fix lands. The graph stays useful as an agent tool for reading around a hit, not as a ranker.
+- **Function-level localization is about half solved.** The best system ranks a changed function in its top 10 for
+  49% of issues; file-level search is far more reliable.
 
 **Answering benchmark** (30 hand-written questions with gold `file:line` ranges, 3 unanswerable): built and
 unit-tested, not yet run. It needs an LLM endpoint (`REPOLENS_*` variables) and compares the agent with
