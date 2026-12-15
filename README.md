@@ -139,6 +139,7 @@ src/repolens/  chunking.py   ast chunks with exact line ranges
                evals/        SWE-bench localization, answering benchmark, error analysis
 app.py         Gradio demo
 site/          project website (published to the gh-pages branch)
+docs/          design.md: goals, approaches considered, evaluation design
 results/       localization.jsonl (raw rows), localization.md, analysis.md
 data/          questions.jsonl (gold file:line ranges, pinned commits)
 tests/         offline unit tests with a tiny fixture repo and a scripted LLM
