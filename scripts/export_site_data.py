@@ -26,9 +26,12 @@ def export_repo(index_dir) -> dict:
         postings[term] = [[int(j), round(float(v), 6)] for j, v in zip(w.indices[lo:hi], w.data[lo:hi], strict=False)]
     neighbors = [[[pos[n], rel] for n, rel in idx.graph.neighbors(c.id, limit=50) if rel in RELATIONS and n in pos]
                  [:MAX_NEIGHBORS] for c in idx.chunks]
-    chunks = [{"path": c.path, "qualname": c.qualname, "kind": c.kind, "start": c.start, "end": c.end, "text": c.text}
-              for c in idx.chunks]
-    return {"chunks": chunks, "postings": postings, "neighbors": neighbors}
+    # The browser agent's neighbors tool sees what the Python agent sees: every relation, up to 20.
+    graph = [[[pos[n], rel] for n, rel in idx.graph.neighbors(c.id, limit=20) if n in pos] for c in idx.chunks]
+    chunks = [{"id": c.id, "path": c.path, "qualname": c.qualname, "kind": c.kind, "start": c.start, "end": c.end,
+               "text": c.text} for c in idx.chunks]
+    files = {p: list(lines) for p, lines in idx.file_lines.items()}
+    return {"chunks": chunks, "postings": postings, "neighbors": neighbors, "graph": graph, "files": files}
 
 
 def main(argv: list[str] | None = None) -> int:

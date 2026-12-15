@@ -146,12 +146,36 @@ footer a{color:var(--muted)}
 @keyframes blink{50%{opacity:0}}
 .logo i{animation:spin 8s linear infinite}@keyframes spin{to{filter:hue-rotate(360deg)}}
 }
+
+/* live agent */
+#agent .live-body{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.steps{list-style:none;margin:0;padding:14px;display:grid;gap:8px;border-right:1px solid var(--line);align-content:start;max-height:560px;overflow:auto}
+@media (max-width:820px){.steps{border-right:0;border-bottom:1px solid var(--line)}}
+.steps li{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:start;padding:9px 10px;border-radius:10px;background:var(--bg2);font-size:13.5px}
+.steps li i{font-style:normal;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:#fff;font-size:13px;font-weight:700}
+.steps li.search i{background:linear-gradient(135deg,#534ab7,#7f77dd)}.steps li.read i{background:linear-gradient(135deg,#0f6e56,#1d9e75)}
+.steps li.neighbors i{background:linear-gradient(135deg,#b4532a,#ef9f27)}.steps li.think i,.steps li.check i{background:var(--faint)}
+.steps li code{font-size:12.5px;word-break:break-word}
+.steps li small{display:block;color:var(--muted);margin-top:2px}
+.steps li.pending i{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+.answer{padding:18px;font-size:15.5px;line-height:1.7;min-height:120px}
+.answer .claim{border-radius:6px;padding:1px 3px}
+.answer .claim.supported{background:var(--teal-bg)}
+.answer .claim.unsupported,.answer .claim.invalid_citation{background:rgba(216,90,48,.14)}
+.badge{display:inline-block;font-size:11.5px;font-weight:700;border-radius:99px;padding:1px 7px;margin-left:4px;vertical-align:1px}
+.badge.ok{background:var(--teal);color:#fff}.badge.bad{background:#d85a30;color:#fff}.badge.unk{background:var(--faint);color:#fff}
+.cite{font:inherit;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;border:1px solid var(--line);background:var(--bg2);color:var(--accent);border-radius:6px;padding:0 5px;cursor:pointer}
+.cite:hover{border-color:var(--accent)}
+.ameta{padding:10px 18px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 16px}
+#acode{max-height:300px}
+.warn{margin:12px 18px 0;padding:10px 12px;border-radius:10px;background:rgba(239,159,39,.15);font-size:14px}
 </style>
 </head>
 <body>
 <nav><div class="wrap">
 <a class="logo" href="#"><i aria-hidden="true"></i>RepoLens</a>
-<div class="links"><a href="#demo">Live demo</a><a href="#how">How it works</a><a href="#results">Results</a><a href="#build">Engineering</a><a class="gh" href="https://github.com/Suryanshu24052006/Repolens-">GitHub ↗</a></div>
+<div class="links"><a href="#agent">Live agent</a><a href="#demo">Search demo</a><a href="#how">How it works</a><a href="#results">Results</a><a href="#build">Engineering</a><a class="gh" href="https://github.com/Suryanshu24052006/Repolens-">GitHub ↗</a></div>
 </div></nav>
 
 <main class="wrap">
@@ -161,7 +185,7 @@ footer a{color:var(--muted)}
 <h1>Ask a codebase.<br>Get answers you can <em>check</em>.</h1>
 <p class="lede">RepoLens answers questions about any Python repo and cites <code>file:line</code> for every claim. A second pass checks each claim against the exact lines it cites, and every design choice is measured on real GitHub bug reports.</p>
 <div class="btns">
-<a class="btn primary" href="#demo">Try the live demo ↓</a>
+<a class="btn primary" href="#agent">Ask the live agent ↓</a>
 <a class="btn" href="https://github.com/Suryanshu24052006/Repolens-">View on GitHub</a>
 <a class="btn" href="https://gitdiagram.com/Suryanshu24052006/Repolens-">Architecture diagram ↗</a>
 </div>
@@ -212,6 +236,31 @@ footer a{color:var(--muted)}
 </div>
 </div>
 <p class="note">Runs fully in your browser with the same BM25 keyword ranking as RepoLens, over functions and classes split with Python's <code>ast</code>. The full app adds embeddings (hybrid search, the best retriever in the benchmark) and an LLM agent that writes answers citing <code>file:line</code>.</p>
+</section>
+
+<section id="agent" class="reveal">
+<div class="kicker">Live agent</div>
+<h2>Ask the agent. Watch it work.</h2>
+<p class="sub">A real LLM agent (<code>qwen3.8-27b</code>) searches the repo, reads exact lines and follows the call graph, live. Then a second model checks every claim against the lines it cites.</p>
+<div class="live">
+<div class="live-top">
+<div class="live-row">
+<div class="seg" role="group" aria-label="Repository" style="margin:0"><button aria-pressed="true" data-arepo="finseek">finseek</button><button aria-pressed="false" data-arepo="repolens">RepoLens itself</button></div>
+<form id="af"><input id="aq" autocomplete="off" maxlength="300" placeholder="Ask a question about the code" aria-label="Question for the agent"><button type="submit" id="ago">Ask the agent</button></form>
+</div>
+<div class="chips" id="achips" aria-label="Example questions"></div>
+</div>
+<div id="awarn"></div>
+<div class="live-body">
+<ol class="steps" id="asteps" aria-live="polite" aria-label="Agent steps"><li class="think"><i>?</i><span>Pick an example or type a question. Each step the agent takes appears here as it happens.</span></li></ol>
+<div class="viewer">
+<div class="answer" id="aans" aria-live="polite"></div>
+<div class="ameta" id="ameta"></div>
+<pre class="vcode" id="acode" tabindex="0" aria-label="Cited code"></pre>
+</div>
+</div>
+</div>
+<p class="note">Runs on free-tier model quotas through a small proxy, so answers take 10 to 40 seconds and the agent may be unavailable once the day's quota is used up. Search here is BM25 only; the Python app also uses embeddings. Answers are cached in your browser.</p>
 </section>
 
 <section id="how" class="reveal">
@@ -367,6 +416,78 @@ document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 const typed = $('typed'); if (typed && !reduce) { const t = typed.dataset.text; typed.textContent = ''; let k = 0;
   const tick = () => { typed.textContent = t.slice(0, ++k); if (k < t.length) setTimeout(tick, 38); }; setTimeout(tick, 250); }
 })();
+</script>
+<script type="module">
+import { proxyChat, runAgent, verify } from './agent.js';
+const LOCAL = new URLSearchParams(location.search).get('proxy') || '';
+const PROXY = (/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(LOCAL) && LOCAL) || '__PROXY_URL__';
+const MODEL = 'qwen/qwen3.8-27b', JUDGE = 'openai/gpt-oss-20b';
+const EX = {finseek: ['Where are hard negatives mined, and why are top BM25 hits skipped?', 'How is recall@k computed?', 'How does the RAG pipeline cite its sources?'],
+  repolens: ['How does hybrid search fuse BM25 and dense rankings?', 'What does the agent do when it runs out of steps?', 'How are claims checked against cited lines?']};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const data = {}; let repo = 'finseek', busy = false;
+const load = (n) => data[n] ||= fetch('data/' + n + '.json').then((r) => r.json());
+const ICON = {search: 'S', read: 'R', neighbors: 'N'};
+function step(kind, html, pending = false) {
+  const li = document.createElement('li'); li.className = kind + (pending ? ' pending' : '');
+  li.innerHTML = '<i>' + (ICON[kind] || '…') + '</i><span>' + html + '</span>'; $('asteps').append(li); li.scrollIntoView({block: 'nearest'}); return li;
+}
+function describe(s) {
+  const a = s.arguments || {};
+  if (s.tool === 'search') return '<b>search</b> <code>' + esc(a.query || '') + '</code><small>' + (s.hits ?? 0) + ' matches</small>';
+  if (s.tool === 'read') return '<b>read</b> <code>' + esc(a.path || '') + ':' + (a.start || 1) + '-' + (a.end || ((a.start || 1) + 199)) + '</code>';
+  if (s.tool === 'neighbors') return '<b>neighbors</b> <code>' + esc(a.chunk_id || '') + '</code>';
+  return '<b>' + esc(s.tool) + '</b>';
+}
+function showCode(d, c) {
+  const lines = d.files[c.path] || [];
+  $('acode').innerHTML = lines.slice(c.start - 1, c.end).map((l, k) => '<span class="ln" style="--i:' + k + '"><i>' + (c.start + k) + '</i>' + esc(l) + '</span>').join('');
+}
+function render(d, a, verdicts) {
+  if (!a.found) { $('aans').innerHTML = '<b>Not found in this repo.</b> The agent looked and did not find an answer, and says so instead of guessing.'; return; }
+  const B = {supported: '<span class="badge ok">✓ checked</span>', unsupported: '<span class="badge bad">✗ not supported</span>',
+    invalid_citation: '<span class="badge bad">✗ bad citation</span>', no_citation: '<span class="badge unk">no citation</span>', unknown: '<span class="badge unk">unchecked</span>'};
+  let k = 0;
+  $('aans').innerHTML = verdicts.map((v) => '<span class="claim ' + v.status + '">' + esc(v.claim.sentence).replace(/`?((?:[\w.-]+\/)*[\w.-]+\.py):(\d+)(?:-(\d+))?`?/g,
+    (m, p, s, e) => '<button class="cite" data-c="' + (k++) + '" data-p="' + p + '" data-s="' + s + '" data-e="' + (e || s) + '">' + p + ':' + s + (e ? '-' + e : '') + '</button>') + '</span>' + (B[v.status] || '')).join(' ');
+  $('aans').querySelectorAll('.cite').forEach((b) => b.onclick = () => showCode(d, {path: b.dataset.p, start: +b.dataset.s, end: +b.dataset.e}));
+  if (a.citations[0]) showCode(d, a.citations[0]);
+}
+async function ask(q) {
+  q = q.trim(); if (!q || busy) return;
+  busy = true; $('ago').disabled = true; $('aq').value = q; $('awarn').innerHTML = ''; $('asteps').innerHTML = ''; $('aans').innerHTML = ''; $('ameta').innerHTML = ''; $('acode').innerHTML = '';
+  const d = await load(repo); const key = 'repolens:' + repo + ':' + q.toLowerCase();
+  const t0 = performance.now();
+  try {
+    let saved = null; try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+    let a, verdicts;
+    if (saved) { ({a, verdicts} = saved); a.trace.forEach((s) => step(s.tool, describe(s))); step('check', 'Loaded from your browser cache'); }
+    else {
+      if (PROXY.startsWith('__')) throw Object.assign(new Error('The live agent is not connected yet.'), {quota: true});
+      let thinking = step('think', 'Thinking…', true);
+      a = await runAgent(q, d, proxyChat(PROXY, MODEL), {onStep: (s) => { thinking.remove(); step(s.tool, describe(s)); thinking = step('think', 'Thinking…', true); }});
+      thinking.remove();
+      const checking = step('check', 'Checking each claim against the lines it cites…', true);
+      verdicts = await verify(a, d, proxyChat(PROXY, JUDGE));
+      checking.remove();
+      try { localStorage.setItem(key, JSON.stringify({a, verdicts})); } catch {}
+    }
+    render(d, a, verdicts);
+    const ok = verdicts.filter((v) => v.status === 'supported').length;
+    $('ameta').innerHTML = '<span>' + a.trace.length + ' tool calls</span><span>' + ok + ' of ' + verdicts.length + ' claims checked as supported</span><span>' + (a.promptTokens + a.completionTokens).toLocaleString() + ' tokens</span><span>' + ((performance.now() - t0) / 1000).toFixed(1) + ' s</span><span>' + MODEL + '</span>';
+  } catch (e) {
+    $('asteps').querySelectorAll('.pending').forEach((x) => x.remove());
+    $('awarn').innerHTML = '<div class="warn">' + esc(e.message) + ' Meanwhile, the <a href="#demo">search demo</a> above shows the matching code for your question, and the <a href="#results">results</a> section has the measured numbers.</div>';
+    const qi = document.getElementById('q'); if (qi) { qi.value = q; document.getElementById('qf').requestSubmit(); }
+  } finally { busy = false; $('ago').disabled = false; }
+}
+function chips() { $('achips').innerHTML = EX[repo].map((q) => '<button class="chip" type="button">' + esc(q) + '</button>').join('');
+  $('achips').querySelectorAll('.chip').forEach((b) => b.onclick = () => ask(b.textContent)); }
+document.querySelectorAll('[data-arepo]').forEach((b) => b.onclick = () => { if (busy) return; repo = b.dataset.arepo;
+  document.querySelectorAll('[data-arepo]').forEach((x) => x.setAttribute('aria-pressed', x === b)); chips(); });
+$('af').onsubmit = (e) => { e.preventDefault(); ask($('aq').value); };
+chips();
 </script>
 </body>
 </html>

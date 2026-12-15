@@ -40,3 +40,14 @@ def test_exported_chunks_carry_code_and_graph_neighbours(tinyrepo, tmp_path):
     pairs = [(j, rel) for ns in data["neighbors"] for j, rel in ns]
     assert pairs and all(0 <= j < len(data["chunks"]) and rel in ("calls", "called_by", "imports", "imported_by")
                          for j, rel in pairs)
+
+
+def test_export_includes_file_lines_and_chunk_ids_for_the_browser_agent(tinyrepo, tmp_path):
+    RepoIndex.build(tinyrepo).save(tmp_path / "ix")
+    idx = RepoIndex.load(tmp_path / "ix")
+    data = _exporter().export_repo(tmp_path / "ix")
+    assert data["files"] == {p: list(lines) for p, lines in idx.file_lines.items()}
+    assert [c["id"] for c in data["chunks"]] == [c.id for c in idx.chunks]
+    want = [[(c2.id, rel) for c2, rel in ((idx.get(n), r) for n, r in idx.graph.neighbors(c.id, limit=20))]
+            for c in idx.chunks]
+    assert [[(data["chunks"][j]["id"], rel) for j, rel in g] for g in data["graph"]] == want

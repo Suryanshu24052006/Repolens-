@@ -14,3 +14,6 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check src tests scripts app.py
       - run: pytest -q
+      - name: JavaScript tests (browser agent and proxy)
+        if: matrix.python-version == '3.12'
+        run: node --test site/agent.test.mjs worker/worker.test.mjs
