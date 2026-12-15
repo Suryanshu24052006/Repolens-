@@ -64,14 +64,26 @@ def score_answer(a: Answer, verdicts, q: dict, index: RepoIndex | None = None) -
             "completion_tokens": a.completion_tokens, "seconds": a.seconds}
 
 
+class DailyLimitReached(RuntimeError):
+    """The provider's per-day quota is used up; stop so the run resumes later instead of recording errors."""
+
+
+def _is_daily_limit(e: Exception) -> bool:
+    text = str(e).lower()
+    return "per day" in text or "(rpd)" in text or "(tpd)" in text
+
+
 def run_answering(questions: list[dict], models: list[str], systems: list[str], judge, client_for, index_for,
-                  on_row=None) -> list[dict]:
-    rows = []
+                  on_row=None, skip: set | None = None) -> list[dict]:
+    rows, skip = [], skip or set()
     for model in models:
         client = client_for(model)
         for q in questions:
+            todo = [s for s in systems if (q["id"], model, s) not in skip]
+            if not todo:
+                continue
             idx = index_for(q["repo"], q["commit"])
-            for system in systems:
+            for system in todo:
                 row = {"id": q["id"], "model": model, "system": system}
                 try:
                     if system == "agent":
@@ -84,6 +96,8 @@ def run_answering(questions: list[dict], models: list[str], systems: list[str], 
                             continue
                     row.update(score_answer(a, verify(a, idx, judge), q, idx))
                 except Exception as e:  # one API error (rate limit, context overflow) must not lose the run
+                    if _is_daily_limit(e):
+                        raise DailyLimitReached(str(e)) from e
                     row["error"] = f"{type(e).__name__}: {e}"
                 rows.append(row)
                 if on_row:
@@ -142,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="results/answering.md")
     p.add_argument("--cache", default=str(Path.home() / ".cache" / "repolens" / "answer"))
     p.add_argument("--embed-model", default="BAAI/bge-small-en-v1.5")
+    p.add_argument("--fresh", action="store_true", help="discard earlier rows instead of resuming")
     args = p.parse_args(argv)
 
     from ..cli import load_encoder, query_prefix_for
@@ -163,10 +178,22 @@ def main(argv: list[str] | None = None) -> int:
     prices = json.loads(Path(args.prices).read_text()) if args.prices else None
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out.with_suffix(".jsonl"), "w", encoding="utf-8") as sink:
-        rows = run_answering(questions, models, args.systems.split(","),
-                             ChatClient(model=judge_model, base_url=args.base_url),
-                             lambda m: ChatClient(model=m, base_url=args.base_url), index_for,
-                             on_row=lambda r: (sink.write(json.dumps(r) + "\n"), sink.flush()))
+    jsonl = out.with_suffix(".jsonl")
+    done = [json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines() if line.strip()] \
+        if jsonl.exists() and not args.fresh else []
+    done = [r for r in done if "error" not in r]  # failed rows are retried
+    jsonl.write_text("".join(json.dumps(r) + "\n" for r in done), encoding="utf-8")
+    skip = {(r["id"], r["model"], r["system"]) for r in done}
+    status = 0
+    with open(jsonl, "a", encoding="utf-8") as sink:
+        try:
+            run_answering(questions, models, args.systems.split(","),
+                          ChatClient(model=judge_model, base_url=args.base_url),
+                          lambda m: ChatClient(model=m, base_url=args.base_url), index_for,
+                          on_row=lambda r: (sink.write(json.dumps(r) + "\n"), sink.flush()), skip=skip)
+        except DailyLimitReached as e:
+            print(f"Stopped: daily quota used up ({str(e)[:120]}). Rerun later; finished rows are kept.")
+            status = 3
+    rows = [json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
     print(write_report(rows, out, judge_model, prices))
-    return 0
+    return status

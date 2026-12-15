@@ -23,10 +23,10 @@ TOOLS = [
         "name": "search", "description": "Find the functions, methods and classes most relevant to a query.",
         "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
     {"type": "function", "function": {
-        "name": "read", "description": "Read numbered lines of a file (at most 200 lines).",
+        "name": "read", "description": "Read numbered lines of a file (at most 200 lines; start defaults to 1).",
         "parameters": {"type": "object", "properties": {
             "path": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer"}},
-            "required": ["path", "start", "end"]}}},
+            "required": ["path"]}}},
     {"type": "function", "function": {
         "name": "neighbors", "description": "List calls, callers, imports and the enclosing class of a chunk id.",
         "parameters": {"type": "object", "properties": {"chunk_id": {"type": "string"}}, "required": ["chunk_id"]}}},
@@ -74,7 +74,9 @@ def run_tool(name: str, raw_args: str, index: RepoIndex, mode: str) -> tuple[dic
                 f"{_loc(index, h.chunk.id)} via {h.via}\n    "
                 + "\n    ".join([l for l in h.chunk.text.splitlines() if l.strip()][:3]) for h in hits)
         if name == "read":
-            path, start, end = str(args["path"]), int(args["start"]), int(args["end"])
+            path = str(args["path"])
+            start = int(args.get("start") or 1)
+            end = int(args.get("end") or start + 199)
             text = index.read(path, start, end)
             if text is None:
                 return args, f"ERROR: no such file or line range: {path}:{start}-{end}"
@@ -123,7 +125,11 @@ def answer(question: str, index: RepoIndex, client, max_steps: int = 6, mode: st
             trace.append(Step(c.name, args, result[:300]))
             messages.append({"role": "tool", "tool_call_id": c.id, "content": result})
     if final is None:
-        messages.append({"role": "user", "content": FORCE_FINAL})
+        # Restate the evidence as plain text: a no-tools request whose history holds tool calls is rejected by
+        # strict providers, and some models try to call a tool again anyway.
+        evidence = "\n\n".join(f"{m['content']}" for m in messages if m["role"] == "tool")
+        messages[:] = [messages[0], messages[1],
+                       {"role": "user", "content": f"Evidence from the repository:\n\n{evidence}\n\n{FORCE_FINAL}"}]
         final = call(None).content or ""
 
     final = final.strip()

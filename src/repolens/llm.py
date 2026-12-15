@@ -33,7 +33,8 @@ class ChatClient:
         if not self.model:
             raise ValueError("no model: pass --model or set REPOLENS_MODEL")
         self.client = OpenAI(base_url=base_url or os.environ.get("REPOLENS_BASE_URL"),
-                             api_key=api_key or os.environ.get("REPOLENS_API_KEY") or "not-needed")
+                             api_key=api_key or os.environ.get("REPOLENS_API_KEY") or "not-needed",
+                             max_retries=int(os.environ.get("REPOLENS_MAX_RETRIES", "10")))
         self.temperature = temperature
 
     def chat(self, messages: list[dict], tools: list[dict] | None = None) -> ChatResult:
@@ -41,7 +42,14 @@ class ChatClient:
         if tools:
             kwargs["tools"] = tools
         t0 = time.perf_counter()
-        resp = self.client.chat.completions.create(**kwargs)
+        try:
+            resp = self.client.chat.completions.create(**kwargs)
+        except Exception as e:
+            # Some models (gpt-oss) emit a tool call even when none are offered; strict providers reject that.
+            if tools or "called a tool" not in str(e):
+                raise
+            kwargs["messages"] = [*messages, {"role": "user", "content": "No tools are available. Reply in plain text."}]
+            resp = self.client.chat.completions.create(**kwargs)
         msg = resp.choices[0].message
         calls = [ToolCall(c.id, c.function.name, c.function.arguments or "{}") for c in (msg.tool_calls or [])]
         usage = resp.usage

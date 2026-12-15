@@ -48,3 +48,37 @@ def test_baselines_send_numbered_code_in_one_call(tinyrepo):
     b = long_context_answer("anything", idx, client)
     assert "shop/cart.py" in client.calls[1]["messages"][-1]["content"] and not b.found
     assert long_context_answer("q", idx, client, max_chars=10) is None
+
+
+def _q(i):
+    return {"id": f"q{i}", "repo": "r", "commit": "c", "question": "tax rate", "answerable": True,
+            "gold": [{"path": "shop/pricing.py", "start": 1, "end": 1}]}
+
+
+def test_run_answering_skips_done_rows(tinyrepo):
+    from repolens.evals.answer import run_answering
+    idx = RepoIndex.build(tinyrepo)
+    client = ScriptedClient([text_result("NOT FOUND")])
+    rows = run_answering([_q(1), _q(2)], ["m"], ["hybrid-single"], ScriptedClient([]), lambda m: client,
+                         lambda r, c: idx, skip={("q1", "m", "hybrid-single")})
+    assert [r["id"] for r in rows] == ["q2"] and len(client.calls) == 1
+
+
+def test_run_answering_stops_at_a_daily_limit(tinyrepo):
+    from repolens.evals.answer import DailyLimitReached, run_answering
+
+    class Exhausted:
+        model = "m"
+
+        def chat(self, messages, tools=None):
+            raise RuntimeError("Error code: 429 - Rate limit reached on requests per day (RPD): Limit 100, Used 100")
+
+    idx = RepoIndex.build(tinyrepo)
+    written = []
+    try:
+        run_answering([_q(1), _q(2)], ["m"], ["hybrid-single"], ScriptedClient([]), lambda m: Exhausted(),
+                      lambda r, c: idx, on_row=written.append)
+        raise AssertionError("expected DailyLimitReached")
+    except DailyLimitReached:
+        pass
+    assert written == []  # no error rows recorded for work that simply has not run yet

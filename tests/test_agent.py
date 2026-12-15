@@ -41,3 +41,30 @@ def test_unknown_tool_is_an_error_message(tinyrepo):
 def test_parse_citations_formats():
     text = "See `a/b.py:3-7` and c.py:9, not README.md:2."
     assert parse_citations(text) == [Citation("a/b.py", 3, 7), Citation("c.py", 9, 9)]
+
+
+def test_read_tool_needs_only_a_path(tinyrepo):
+    # Strict providers (Groq) reject a tool call that omits a "required" property, so start/end must be optional.
+    from repolens.agent import TOOLS, run_tool
+    read_schema = next(t["function"]["parameters"] for t in TOOLS if t["function"]["name"] == "read")
+    assert read_schema["required"] == ["path"]
+    idx = RepoIndex.build(tinyrepo)
+    path = next(p for p, lines in idx.file_lines.items() if len(lines) >= 3)
+    _, out = run_tool("read", f'{{"path": "{path}"}}', idx, "bm25")
+    assert out.splitlines()[1].startswith("1: ")
+    _, out = run_tool("read", f'{{"path": "{path}", "start": 2}}', idx, "bm25")
+    assert out.splitlines()[1].startswith("2: ")
+
+
+def test_forced_final_answer_carries_evidence_as_plain_text(tinyrepo):
+    # Strict providers reject a no-tools request whose history holds tool calls ("Tool choice is none, but model
+    # called a tool"), so the forced final turn must restate the evidence without tool messages.
+    idx = RepoIndex.build(tinyrepo)
+    client = ScriptedClient([tool_result("search", {"query": "cart total"}, "a"),
+                             tool_result("search", {"query": "discount"}, "b"), text_result("Done.")])
+    answer("Where is billing?", idx, client, max_steps=2)
+    last = client.calls[-1]
+    assert last["tools"] is None
+    assert all(m["role"] in ("system", "user", "assistant") and "tool_calls" not in m for m in last["messages"])
+    evidence = last["messages"][-1]["content"]
+    assert "Where is billing?" in str(last["messages"]) and "cart" in evidence.lower()
