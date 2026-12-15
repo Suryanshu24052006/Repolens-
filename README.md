@@ -4,7 +4,7 @@
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
-**[Project website](https://suryanshu24052006.github.io/Repolens-/)** · **[Interactive architecture diagram (GitDiagram)](https://gitdiagram.com/Suryanshu24052006/Repolens-)**
+**[Live demo + project website](https://suryanshu24052006.github.io/Repolens-/)** (runs in your browser, no sign-up) · **[Interactive architecture diagram (GitDiagram)](https://gitdiagram.com/Suryanshu24052006/Repolens-)**
 
 **In 30 seconds**
 - Ask a question about any Python repo; the answer cites `file:line` for every claim, and each
