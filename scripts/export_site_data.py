@@ -23,7 +23,7 @@ def export_repo(index_dir) -> dict:
     postings = {}
     for term, row in idx.bm25.vec.vocabulary_.items():
         lo, hi = w.indptr[row], w.indptr[row + 1]
-        postings[term] = [[int(j), round(float(v), 6)] for j, v in zip(w.indices[lo:hi], w.data[lo:hi])]
+        postings[term] = [[int(j), round(float(v), 6)] for j, v in zip(w.indices[lo:hi], w.data[lo:hi], strict=False)]
     neighbors = [[[pos[n], rel] for n, rel in idx.graph.neighbors(c.id, limit=50) if rel in RELATIONS and n in pos]
                  [:MAX_NEIGHBORS] for c in idx.chunks]
     chunks = [{"path": c.path, "qualname": c.qualname, "kind": c.kind, "start": c.start, "end": c.end, "text": c.text}

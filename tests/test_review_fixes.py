@@ -1,16 +1,15 @@
 """Regression tests for the findings of the whole-branch review."""
-import json
 
 from fakes import ScriptedClient, text_result
 
+from repolens.agent import Answer
 from repolens.chunking import chunk_file, chunk_repo
+from repolens.citations import parse_citations
 from repolens.evals.answer import run_answering, score_answer, write_report
 from repolens.evals.localize import index_key
 from repolens.evals.patches import changed_ranges
 from repolens.graph import CodeGraph
 from repolens.index import RepoIndex
-from repolens.agent import Answer
-from repolens.citations import parse_citations
 
 
 def test_graph_neighbours_reach_the_top_ranks_at_large_k(tinyrepo):

@@ -11,7 +11,7 @@ from pathlib import Path
 from .agent import answer
 from .index import RepoIndex
 from .llm import ChatClient
-from .verify import split_claims, verify
+from .verify import verify
 
 CACHE = Path.home() / ".cache" / "repolens"
 DEFAULT_EMBED = "BAAI/bge-small-en-v1.5"

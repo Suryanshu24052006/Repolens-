@@ -185,9 +185,9 @@ footer a{color:var(--muted)}
 
 <div class="stats reveal">
 <div><b data-to="15" data-pre="+" data-suf=" pts">+15 pts</b><span>hybrid over BM25 on 100 real issues (p = 0.0004)</span></div>
-<div><b data-to="200" data-pre="0 / ">0 / 200</b><span>errors under 20 concurrent users</span></div>
-<div><b data-to="2.8" data-dec="1" data-suf=" s">2.8 s</b><span>95th-percentile response time</span></div>
-<div><b data-to="50">50</b><span>offline tests run in CI</span></div>
+<div><b data-to="79" data-suf="%">79%</b><span>of real bug fixes found in the top 5 files</span></div>
+<div><b data-to="100">100</b><span>real GitHub issues benchmarked (SWE-bench Lite)</span></div>
+<div><b data-to="56">56</b><span>offline tests plus lint in CI</span></div>
 </div>
 
 <section id="demo" class="reveal">
@@ -264,13 +264,13 @@ footer a{color:var(--muted)}
 <div class="two">
 <div class="panel"><ul class="list">
 <li><span><b>Benchmarks with baselines.</b> SWE-bench Lite localization plus a 30-question answering set with gold <code>file:line</code> ranges.</span></li>
-<li><span><b>Significance tests.</b> Every comparison reports a paired randomization p-value.</span></li>
-<li><span><b>Cloud-scale runs.</b> The benchmark shards into 20 parallel GitHub Actions jobs and resumes after a crash.</span></li>
+<li><span><b>Statistics, not anecdotes.</b> Paired randomization p-values, 95% bootstrap intervals and per-issue win/loss counts, plus a per-repository error analysis.</span></li>
+<li><span><b>Parallel, resumable runs.</b> The benchmark shards across 20 GitHub Actions jobs, resumes after a crash, and the raw per-issue rows are committed.</span></li>
 </ul></div>
 <div class="panel"><ul class="list">
 <li><span><b>Load-tested demo.</b> 200 requests at 20 concurrent users: 0 errors, median 1.2 s, p95 2.8 s.</span></li>
 <li><span><b>Works without a key.</b> With no LLM configured, the demo falls back to hybrid code search.</span></li>
-<li><span><b>Tested offline.</b> 50 tests with a fixture repo and a scripted LLM, run in CI on every push.</span></li>
+<li><span><b>Tested offline.</b> 56 tests with a fixture repo and a scripted LLM, plus ruff lint, run in CI on every push.</span></li>
 </ul></div>
 </div>
 </section>

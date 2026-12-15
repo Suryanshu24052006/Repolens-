@@ -78,11 +78,11 @@ class CodeGraph:
         return {"adj": {k: [list(e) for e in v] for k, v in self.adj.items()}}
 
     @classmethod
-    def from_dict(cls, d: dict) -> "CodeGraph":
+    def from_dict(cls, d: dict) -> CodeGraph:
         return cls({k: [tuple(e) for e in v] for k, v in d["adj"].items()})
 
     @classmethod
-    def build(cls, chunks: list[Chunk]) -> "CodeGraph":
+    def build(cls, chunks: list[Chunk]) -> CodeGraph:
         g = cls()
         by_id = {c.id: c for c in chunks}
         qual: dict[str, str] = {}  # dotted name -> chunk id (functions, classes, methods, modules)

@@ -16,8 +16,8 @@
   changed?) and **answering** on hand-written questions with gold line ranges.
 - **Finding:** on 100 SWE-bench Lite issues, hybrid search beats BM25 by +15 points file recall@5 (p = 0.0004),
   while adding the code graph does *not* help (p = 0.50) ([results](#results)).
-- No LangChain, no vector database: every retrieval step is a few readable lines. 48 offline tests run in
-  CI, and the benchmark resumes after a crash and shards across parallel GitHub Actions jobs.
+- No LangChain, no vector database: every retrieval step is a few readable lines. 56 offline tests and a
+  ruff lint run in CI, and the benchmark resumes after a crash and shards across parallel GitHub Actions jobs.
 
 Plenty of tools let you "chat with your repo". Very few publish numbers. RepoLens is built around
 the question an engineering team would ask before adopting one: **is graph-aware, agentic
@@ -37,19 +37,28 @@ merged fix changed? Recall@k is the share of issues where a changed file (or fun
 | **Hybrid (RRF)** | **47.0** | **79.0** | **84.0** | **48.8** | **30.8** |
 | Hybrid + graph | 47.0 | 77.0 | 83.0 | 47.5 | 29.7 |
 
-Paired randomization tests over the 100 issues:
+Paired comparisons over the same 100 issues: randomization-test p-values, 95% bootstrap confidence
+intervals, and how many issues each system won and lost
+([full analysis](results/analysis.md), `python -m repolens.evals.analysis results/localization.jsonl`):
 
-| Comparison | File R@5 | Function MRR@10 |
-| --- | --- | --- |
-| Hybrid vs BM25 | +15.0 points, **p = 0.0004** | +6.0 points, p = 0.071 |
-| Hybrid + graph vs hybrid | −2.0 points, p = 0.50 | −1.1 points, p = 0.31 |
+| Comparison | Metric | Δ (points) | 95% CI | p | Wins / losses |
+| --- | --- | --- | --- | --- | --- |
+| Hybrid vs BM25 | File R@5 | **+15.0** | [+7.0, +23.0] | **0.0004** | 17 / 2 |
+| Hybrid vs BM25 | Function MRR@10 | +6.0 | [−0.3, +12.6] | 0.071 | 32 / 13 |
+| Hybrid + graph vs hybrid | File R@5 | −2.0 | [−5.0, 0.0] | 0.50 | 0 / 2 |
+| Hybrid + graph vs hybrid | Function MRR@10 | −1.0 | [−2.8, +1.0] | 0.31 | 5 / 24 |
 
 **What the numbers say**
 - **Hybrid search is clearly the best retriever.** Fusing BM25 and embeddings puts a changed file in the top 5 for
   79% of issues, against 64% for BM25 alone: +15 points, significant at p < 0.001. It also wins at rank 1 (47% vs 37%).
-- **The call/import graph does not help retrieval.** Interleaving graph neighbours into the hybrid results changes
-  nothing measurable (−2 points, p = 0.50). Issues describe symptoms, and the neighbours of a matching function are
-  usually not where the fix lands. The graph stays useful as an agent tool for reading around a hit, not as a ranker.
+- **The call/import graph does not help retrieval, and slightly hurts function ranking.** It never moved a
+  missed file into the top 5 (0 wins, 2 losses). At function level it lost on 24 issues and won on 5: interleaving
+  neighbours pushes the directly matching function further down, and issues describe symptoms, so a matching
+  function's callers and callees are rarely where the fix lands. Conclusion: keep the graph as an agent tool for
+  reading around a hit (`neighbors`), not as a ranking signal.
+- **Where it fails.** By repository, hybrid file R@5 ranges from 91% on matplotlib (11 issues) to 75–79% on django
+  and sympy, which make up 62 of the 100 issues: large repos with many similarly named modules. Hybrid beat dense on
+  9 issues and never lost to it.
 - **Function-level localization is about half solved.** The best system ranks a changed function in its top 10 for
   49% of issues; file-level search is far more reliable.
 
@@ -127,9 +136,10 @@ src/repolens/  chunking.py   ast chunks with exact line ranges
                citations.py  file:line parsing
                verify.py     per-claim checks with an LLM judge
                cli.py        repolens index | ask | eval
-               evals/        SWE-bench localization, answering benchmark
+               evals/        SWE-bench localization, answering benchmark, error analysis
 app.py         Gradio demo
 site/          project website (published to the gh-pages branch)
+results/       localization.jsonl (raw rows), localization.md, analysis.md
 data/          questions.jsonl (gold file:line ranges, pinned commits)
 tests/         offline unit tests with a tiny fixture repo and a scripted LLM
 ```
@@ -140,8 +150,8 @@ tests/         offline unit tests with a tiny fixture repo and a scripted LLM
 - Call resolution is by name; dynamic dispatch, decorators that wrap calls and `getattr` are missed.
 - A SWE-bench gold patch shows where one fix went, not every relevant location, so localization
   recall is a lower bound.
-- The claim judge is itself an LLM; its agreement with hand checks on 50 verdicts will be reported
-  with the results.
+- The claim judge is itself an LLM and has not yet been validated against hand labels; until the answering
+  benchmark runs, the agent's answer quality is unmeasured. Only retrieval is benchmarked so far.
 - The question set currently covers finseek only (30 questions); requests and click are next.
 
 ## Prior art

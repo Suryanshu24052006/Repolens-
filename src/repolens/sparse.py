@@ -31,7 +31,7 @@ class BM25:
         self.k1, self.b = k1, b
         self.vec = CountVectorizer(analyzer=code_tokens)
 
-    def fit(self, doc_ids: list[str], docs: list[str]) -> "BM25":
+    def fit(self, doc_ids: list[str], docs: list[str]) -> BM25:
         self.doc_ids = list(doc_ids)
         tf = self.vec.fit_transform(docs).tocsr().astype(np.float32)
         n = tf.shape[0]

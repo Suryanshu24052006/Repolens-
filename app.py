@@ -18,7 +18,6 @@ from repolens.cli import load_index
 from repolens.llm import ChatClient
 from repolens.verify import verify
 
-
 SEARCH_MODE = "hybrid"  # the best retriever on the SWE-bench localization benchmark
 
 
@@ -36,7 +35,7 @@ def search_answer(idx, question: str, k: int = 8) -> tuple[str, list[str]]:
     if not hits:
         return "No matching code found.", []
     cites = [f"{h.chunk.path}:{h.chunk.start}-{h.chunk.end}" for h in hits]
-    rows = [f"{i}. `{h.chunk.qualname}` in `{c}`" for i, (h, c) in enumerate(zip(hits, cites), 1)]
+    rows = [f"{i}. `{h.chunk.qualname}` in `{c}`" for i, (h, c) in enumerate(zip(hits, cites, strict=False), 1)]
     head = "**Best-matching code** (search mode; set `REPOLENS_API_KEY` for cited, checked answers)"
     return "\n".join([head, "", *rows]), cites
 

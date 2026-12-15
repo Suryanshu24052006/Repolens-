@@ -9,4 +9,5 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -e ".[dev]"
+      - run: ruff check src tests scripts app.py
       - run: pytest -q

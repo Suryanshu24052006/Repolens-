@@ -34,7 +34,7 @@ class RepoIndex:
         self.bm25 = BM25().fit([c.id for c in chunks], [_doc_text(c) for c in chunks])
 
     @classmethod
-    def build(cls, root: str | Path, encoder=None, query_prefix: str = "") -> "RepoIndex":
+    def build(cls, root: str | Path, encoder=None, query_prefix: str = "") -> RepoIndex:
         root = Path(root)
         chunks = chunk_repo(root)
         if not chunks:
@@ -111,7 +111,7 @@ class RepoIndex:
         (folder / "meta.json").write_text(json.dumps(meta))
 
     @classmethod
-    def load(cls, folder: str | Path, encoder=None) -> "RepoIndex":
+    def load(cls, folder: str | Path, encoder=None) -> RepoIndex:
         folder = Path(folder)
         meta = json.loads((folder / "meta.json").read_text())
         chunks = [Chunk(**d) for d in json.loads((folder / "chunks.json").read_text())]

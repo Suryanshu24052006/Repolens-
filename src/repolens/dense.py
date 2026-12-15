@@ -17,7 +17,7 @@ class DenseIndex:
         return np.asarray(self.encoder.encode(texts, batch_size=self.batch_size, normalize_embeddings=True,
                                               convert_to_numpy=True, show_progress_bar=False), dtype=np.float32)
 
-    def fit(self, doc_ids: list[str], docs: list[str]) -> "DenseIndex":
+    def fit(self, doc_ids: list[str], docs: list[str]) -> DenseIndex:
         self.doc_ids = list(doc_ids)
         self.emb = self._encode(docs)
         return self
@@ -28,7 +28,7 @@ class DenseIndex:
         np.save(folder / "emb.npy", self.emb.astype(np.float16))
         (folder / "ids.json").write_text(json.dumps(self.doc_ids))
 
-    def load(self, folder: str | Path) -> "DenseIndex":
+    def load(self, folder: str | Path) -> DenseIndex:
         folder = Path(folder)
         self.emb = np.load(folder / "emb.npy").astype(np.float32)
         self.doc_ids = json.loads((folder / "ids.json").read_text())
