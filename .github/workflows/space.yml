@@ -10,6 +10,10 @@ on:
     paths: ["app.py", "demo_indexes/**", "src/**", ".github/workflows/space.yml"]
   workflow_dispatch:
 
+concurrency:
+  group: space-deploy
+  cancel-in-progress: true
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
