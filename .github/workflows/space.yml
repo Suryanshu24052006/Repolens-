@@ -1,0 +1,59 @@
+# Deploy the Gradio demo to a Hugging Face Space on every push to main.
+# One-time setup (repo Settings -> Secrets and variables -> Actions):
+#   secret   HF_TOKEN  = a Hugging Face access token with write permission
+#   variable HF_SPACE  = the Space id, e.g. your-hf-username/repolens (create it first as a Gradio Space)
+# Without them this workflow skips itself, so the tests stay green.
+name: deploy demo to Hugging Face
+on:
+  push:
+    branches: [main]
+    paths: ["app.py", "demo_indexes/**", "src/**", ".github/workflows/space.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_SPACE: ${{ vars.HF_SPACE }}
+    steps:
+      - name: skip when not configured
+        if: env.HF_TOKEN == '' || env.HF_SPACE == ''
+        run: echo "HF_TOKEN secret or HF_SPACE variable not set; skipping deploy."
+      - uses: actions/checkout@v4
+        if: env.HF_TOKEN != '' && env.HF_SPACE != ''
+      - name: build and push the Space
+        if: env.HF_TOKEN != '' && env.HF_SPACE != ''
+        run: |
+          mkdir space
+          cp app.py space/
+          cp -r demo_indexes space/
+          cat > space/requirements.txt <<EOF
+          --extra-index-url https://download.pytorch.org/whl/cpu
+          torch
+          sentence-transformers
+          repolens @ git+https://github.com/${GITHUB_REPOSITORY}.git@${GITHUB_SHA}
+          EOF
+          cat > space/README.md <<'EOF'
+          ---
+          title: RepoLens
+          emoji: 🔎
+          colorFrom: indigo
+          colorTo: green
+          sdk: gradio
+          app_file: app.py
+          pinned: false
+          license: mit
+          short_description: Ask a Python codebase; get cited, checkable answers
+          ---
+          Search a Python codebase with hybrid BM25 + embedding retrieval. Source and benchmarks:
+          https://github.com/Suryanshu24052006/Repolens-
+          EOF
+          sed -i 's/^          //' space/requirements.txt space/README.md
+          cd space
+          git init -q -b main
+          git config user.name "${GITHUB_ACTOR}"
+          git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+          git add -A
+          git commit -qm "Deploy ${GITHUB_SHA::7}"
+          git push -f "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" main
