@@ -8,6 +8,8 @@
 
 **[Live demo + project website](https://suryanshu24052006.github.io/Repolens-/)** (runs in your browser, no sign-up) · **[Interactive architecture diagram (GitDiagram)](https://gitdiagram.com/Suryanshu24052006/Repolens-)**
 
+[![RepoLens live demo: ask a question, get matching code with exact line numbers and call-graph links](docs/demo.jpg)](https://suryanshu24052006.github.io/Repolens-/#demo)
+
 **In 30 seconds**
 - Ask a question about any Python repo; the answer cites `file:line` for every claim, and each
   claim is checked against the lines it cites by a second LLM call.
