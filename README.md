@@ -164,6 +164,7 @@ pip install -e ".[eval]"
 repolens eval localize --n 100 --systems bm25,dense,hybrid,hybrid+graph,agent --model $REPOLENS_MODEL
 repolens eval answer --models model-a,model-b --systems agent,hybrid-single,longctx --prices prices.json
 python scripts/check_questions.py                       # every gold range exists at its pinned commit
+python scripts/judge_audit.py sample results/answering_qwen.jsonl   # claims + code to label by hand; then: score
 ```
 
 `--no-dense` on `index` gives keyword-only search with no embedding model download.

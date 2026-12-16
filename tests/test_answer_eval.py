@@ -82,3 +82,17 @@ def test_run_answering_stops_at_a_daily_limit(tinyrepo):
     except DailyLimitReached:
         pass
     assert written == []  # no error rows recorded for work that simply has not run yet
+
+
+def test_score_answer_keeps_the_answer_and_each_claim_verdict_for_auditing_the_judge():
+    from repolens.verify import Verdict, split_claims
+
+    a = _ans("Rate is 18% (`shop/pricing.py:1`). Done.")
+    claims = split_claims(a.text)
+    verdicts = [Verdict(claims[0], "supported"), Verdict(claims[1], "no_citation")]
+    s = score_answer(a, verdicts, {"answerable": True, "gold": []})
+    assert s["answer"] == a.text
+    assert s["claims"] == [
+        {"sentence": claims[0].sentence, "citations": ["shop/pricing.py:1-1"], "status": "supported"},
+        {"sentence": "Done.", "citations": [], "status": "no_citation"},
+    ]

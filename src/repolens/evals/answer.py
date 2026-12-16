@@ -61,7 +61,10 @@ def score_answer(a: Answer, verdicts, q: dict, index: RepoIndex | None = None) -
         not_found_ok = 1.0 if not a.found else 0.0
     return {"citation_hit": float(hit), "supported_rate": supported_rate(verdicts, a),
             "correct_not_found": not_found_ok, "prompt_tokens": a.prompt_tokens,
-            "completion_tokens": a.completion_tokens, "seconds": a.seconds}
+            "completion_tokens": a.completion_tokens, "seconds": a.seconds, "answer": a.text,
+            "claims": [{"sentence": v.claim.sentence,
+                        "citations": [f"{c.path}:{c.start}-{c.end}" for c in v.claim.citations],
+                        "status": v.status} for v in verdicts]}
 
 
 class DailyLimitReached(RuntimeError):

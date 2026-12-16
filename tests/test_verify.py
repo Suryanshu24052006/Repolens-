@@ -30,3 +30,15 @@ def test_not_found_answer_is_fully_supported(tinyrepo):
     idx = RepoIndex.build(tinyrepo)
     a = Answer("q", "NOT FOUND", [], [], False, 0, 0, 0.0)
     assert verify(a, idx, ScriptedClient([])) == [] and supported_rate([], a) == 1.0
+
+
+def test_cohen_kappa_perfect_chance_and_partial_agreement():
+    from repolens.metrics import cohen_kappa
+
+    assert cohen_kappa([1, 0, 1, 0], [1, 0, 1, 0]) == 1.0
+    assert cohen_kappa([1, 1, 0, 0], [1, 0, 1, 0]) == 0.0
+    # 8 of 10 agree; both raters say yes 5 times -> chance agreement 0.5 -> kappa 0.6
+    a = [1, 1, 1, 1, 1, 0, 0, 0, 0, 0]
+    b = [1, 1, 1, 1, 0, 1, 0, 0, 0, 0]
+    assert abs(cohen_kappa(a, b) - 0.6) < 1e-9
+    assert cohen_kappa([1, 1], [1, 1]) == 1.0  # one class only: identical labels count as full agreement
