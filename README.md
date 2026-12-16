@@ -11,24 +11,14 @@
 [![RepoLens live demo: ask a question, get matching code with exact line numbers and call-graph links](docs/search.png)](https://suryanshu24052006.github.io/Repolens-/#demo)
 
 **In 30 seconds**
-- Ask a question about any Python repo; the answer cites `file:line` for every claim, and each
-  claim is checked against the lines it cites by a second LLM call.
-- The LLM works as an agent with three tools: `search` (BM25 + embeddings, fused with RRF),
-  `read` (exact numbered lines) and `neighbors` (the import and call graph, built with `ast`).
-- Two benchmarks measure whether the graph and the agent are worth their cost, with paired
-  significance tests: **localization** on SWE-bench Lite (does it find the code a real fix
-  changed?) and **answering** on hand-written questions with gold line ranges.
-- **Finding:** on 100 SWE-bench Lite issues, hybrid search beats BM25 by +15 points file recall@5 (p = 0.0004),
-  while adding the code graph does *not* help (p = 0.50) ([results](#results)).
-- **Agent vs one-shot RAG (45 questions):** the agent's claims are supported by the cited lines 51% of the time vs
-  46% for one-shot hybrid RAG, a gap that is not significant (p = 0.41), at 2.6× the tokens: simple hybrid RAG is the
-  better buy ([answering results](#results)).
-- No LangChain, no vector database: every retrieval step is a few readable lines. 68 Python and 9 JavaScript tests, a
-  stress test and a ruff lint run in CI, and the benchmark resumes after a crash and shards across parallel GitHub Actions jobs.
-
-Plenty of tools let you "chat with your repo". Very few publish numbers. RepoLens is built around
-the question an engineering team would ask before adopting one: **is graph-aware, agentic
-retrieval better than plain RAG, by how much, and is the difference real?**
+- Ask about any Python repo; every claim in the answer cites `file:line` and is checked against those lines by a
+  second LLM.
+- An agent with three tools: `search` (BM25 + embeddings, RRF), `read` (numbered lines), `neighbors` (`ast` call graph).
+- **Finding 1:** on 100 SWE-bench Lite issues, hybrid search beats BM25 by +15 points file recall@5 (p = 0.0004);
+  adding the code graph does *not* help (p = 0.50).
+- **Finding 2:** on 45 hand-written questions, the agent is no better grounded than one-shot hybrid RAG (51% vs 46%
+  supported claims, p = 0.41) at 2.6× the tokens. Simple hybrid RAG is the better buy.
+- No LangChain, no vector database; 70 Python + 9 JavaScript tests, a stress test and lint in CI.
 
 ## Results
 
@@ -57,19 +47,12 @@ intervals, and how many issues each system won and lost
 | Hybrid + graph vs hybrid | File R@5 | −2.0 | [−5.0, 0.0] | 0.50 | 0 / 2 |
 | Hybrid + graph vs hybrid | Function MRR@10 | −1.0 | [−2.8, +1.0] | 0.31 | 5 / 24 |
 
-**What the numbers say**
-- **Hybrid search is clearly the best retriever.** Fusing BM25 and embeddings puts a changed file in the top 5 for
-  79% of issues, against 64% for BM25 alone: +15 points, significant at p < 0.001. It also wins at rank 1 (47% vs 37%).
-- **The call/import graph does not help retrieval, and slightly hurts function ranking.** It never moved a
-  missed file into the top 5 (0 wins, 2 losses). At function level it lost on 24 issues and won on 5: interleaving
-  neighbours pushes the directly matching function further down, and issues describe symptoms, so a matching
-  function's callers and callees are rarely where the fix lands. Conclusion: keep the graph as an agent tool for
-  reading around a hit (`neighbors`), not as a ranking signal.
-- **Where it fails.** By repository, hybrid file R@5 ranges from 91% on matplotlib (11 issues) to 75–79% on django
-  and sympy, which make up 62 of the 100 issues: large repos with many similarly named modules. Hybrid beat dense on
-  9 issues and never lost to it.
-- **Function-level localization is about half solved.** The best system ranks a changed function in its top 10 for
-  49% of issues; file-level search is far more reliable.
+- **Hybrid search is the best retriever:** a changed file in the top 5 for 79% of issues vs 64% for BM25, and
+  47% vs 37% at rank 1.
+- **The graph does not help ranking:** 0 wins / 2 losses at file level, 5 / 24 at function level. Issues describe
+  symptoms, so a hit's callers and callees are rarely where the fix lands; the graph stays as an agent tool.
+- **Hardest cases:** django and sympy (62 of 100 issues, 75–79% R@5); function-level localization is about half
+  solved (49% R@10).
 
 **Answering benchmark: is the agent worth it?** 45 hand-written questions over two repos (30 on finseek, 15 on
 [pallets/itsdangerous](https://github.com/pallets/itsdangerous)), each with gold line ranges at a pinned commit; 3 are
@@ -85,37 +68,20 @@ against the lines it cites. Raw rows: [`results/answering_qwen.jsonl`](results/a
 Paired over the same 45 questions: supported claims +4.4 points for the agent (95% CI [−6.3, +14.4], p = 0.41;
 25 wins, 13 losses), citation hit +2.2 points (p = 1.0).
 
-- **The agent does not pay for itself.** It cites the right code about as often as one-shot RAG and its claims are
-  not significantly better grounded, while it costs 2.6× the tokens and 2.6× the time. This matches the localization
-  result: a good hybrid retriever does the heavy lifting, and extra machinery on top (the graph, the agent loop)
-  adds cost without a measurable gain.
-- **One-shot RAG is better at saying "I don't know".** It answered "not in this repo" on all 3 unanswerable questions;
-  the agent, which keeps searching until it finds something, did so once.
-- **About half of cited claims fail the check for both systems.** A correct citation is not a correct claim, which is
-  why every claim is verified: the checker flags each unsupported sentence instead of trusting the citation.
-- **Hardening from the live run.** The first run against a strict provider exposed four failure modes that offline
-  tests had missed, each now fixed with a regression test: a model calling `read` without line numbers, a model
-  calling a tool after being told to answer, a provider rejecting a malformed tool call outright (the error is now
-  fed back so the model corrects the call), and free-tier rate limits (the client waits as asked, and the benchmark
-  resumes from its log and stops cleanly at a daily quota). Whole-repo-in-context could not run: one request exceeds
-  the free tier's 8,000 tokens per minute.
+- **The agent does not pay for itself:** same citation accuracy, no significant grounding gain, 2.6× the tokens
+  and time. Like the graph, extra machinery on top of a good retriever adds cost, not accuracy.
+- **One-shot RAG says "I don't know" better:** 3 of 3 unanswerable questions vs 1 of 3 for the agent.
+- **A correct citation is not a correct claim:** about half of cited claims fail the check for both systems, which
+  is why every claim is verified. Four failure modes from the live run (malformed tool calls, rate limits, daily
+  quotas) are fixed with regression tests.
 
 ### Stress test and sample-project check
 
-[`scripts/stress_core.py`](scripts/stress_core.py) needs no LLM and reruns on every push in CI (full report:
-[results/stress.md](results/stress.md)).
-
-- **Sample project with known answers** (a small bank app, 8 questions): hybrid search ranks the right function
-  first for 7 and in the top 3 for all 8; keyword search alone misses one ("what stops a withdrawal going below the
-  minimum balance" ranks 4th).
-- **Load:** 1,000 queries, including 14 hostile ones (empty, 5,000 characters, SQL and script injection, path
-  traversal, emoji, Japanese), through all four search modes on 16 threads: **0 errors**, every returned
-  `file:line` range real. One search takes 0.1 ms (keyword) to about 20 ms (hybrid) on a laptop CPU.
-- **Fuzzing:** 500 malformed tool calls to the agent's tools: **0 crashes**; each comes back as an error message
-  the model can read and recover from.
-- **Bug it found:** the call graph missed calls on typed parameters (`def transfer(src: Account)` then
-  `src.withdraw()`). Fixed using the type annotation, with a regression test. The localization numbers above were
-  measured before this fix.
+[`scripts/stress_core.py`](scripts/stress_core.py) runs on every push, no LLM needed ([report](results/stress.md)):
+1,000 queries including hostile input (5,000 characters, injection, path traversal, emoji) on 16 threads with
+**0 errors**; 500 malformed agent tool calls with **0 crashes**; on a sample bank app with known answers, hybrid
+search ranks the right function first for 7 of 8 questions. It also found a call-graph bug (calls on typed
+parameters), now fixed with a regression test.
 
 ## How it works
 
@@ -133,22 +99,11 @@ flowchart LR
   ANS --> V{Each claim checked against cited lines}
 ```
 
-**Chunks.** `ast` splits each file into a module header, class headers, functions and methods,
-each with exact line ranges. Files that don't parse, aren't UTF-8, are over 1 MB, or live in
-vendored folders are skipped with a warning.
-
-**Graph.** Edges for imports, calls and "defined in". A call is resolved through the caller's
-imports first, then `self.method`, then the same module; a bare name defined in several places
-is linked only when there are at most 3 candidates (otherwise it is too ambiguous to guess).
-
-**Search.** BM25 splits identifiers (`applyTax` → `applytax apply tax`), dense search is a dot
-product over normalised embeddings, and RRF fuses the two rankings. `hybrid+graph` keeps
-the hybrid ranking and, after each hit, inserts its first unseen call or import neighbour
-(at most half of the k slots go to neighbours).
-
-**Agent and checks.** The LLM gets at most 6 tool steps, then must answer. It must cite every
-sentence or reply `NOT FOUND`. Each sentence is then judged against the lines it cites:
-supported, unsupported, no citation, invalid citation (the lines don't exist), or unknown.
+- **Chunks:** `ast` splits files into functions, methods and class headers with exact line ranges.
+- **Graph:** import, call and defined-in edges; calls resolve via imports, then `self.method`, then the same module.
+- **Search:** BM25 on split identifiers (`applyTax` → `apply tax`) + normalised embeddings, fused with RRF.
+- **Agent:** at most 6 tool steps, must cite every sentence or reply `NOT FOUND`; each sentence is then judged
+  supported, unsupported, uncited or invalid (cites lines that don't exist).
 
 ## Quick start
 
@@ -167,12 +122,8 @@ python scripts/check_questions.py                       # every gold range exist
 python scripts/judge_audit.py sample results/answering_qwen.jsonl   # claims + code to label by hand; then: score
 ```
 
-`--no-dense` on `index` gives keyword-only search with no embedding model download.
-
-The localization run resumes: re-run the same command after a crash or Ctrl+C and it skips results already in
-`results/localization.jsonl` (`--fresh` starts over). To run it in the cloud instead, push the repo to GitHub and
-start **Actions → localization benchmark → Run workflow**: it splits the sample across parallel jobs (`--shard I/N`)
-on free CPU runners and merges them (`--merge`) into a `localization-report` artifact.
+`--no-dense` skips the embedding model. The localization run resumes after a crash and can shard across parallel
+GitHub Actions jobs (**Actions → localization benchmark**).
 
 ## Repository layout
 
@@ -208,9 +159,5 @@ tests/         offline unit tests with a tiny fixture repo and a scripted LLM
 
 ## Prior art
 
-| Project | What it does | How RepoLens differs |
-| --- | --- | --- |
-| Graphify-Labs/graphify | Codebase to queryable knowledge graph | Publishes no localization benchmark |
-| vitali87/code-graph-rag | Graph RAG for monorepos | No measured graph-vs-plain comparison |
-| zilliztech/claude-context | Code-search MCP for agents | Retrieval only, no checked citations |
-| Storia-AI/sage | Chat with a codebase | No evaluation |
+graphify, code-graph-rag, claude-context and sage build code graphs or code search; none publishes a measured
+graph-vs-plain comparison or checks citations claim by claim.
