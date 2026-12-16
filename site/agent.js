@@ -180,6 +180,12 @@ export function proxyChat(url, model) {
       const wait = m ? (m[2] === "ms" ? +m[1] : +m[1] * 1000) : 2000;
       await new Promise((res) => setTimeout(res, Math.min(wait + 250, 20000)));
     }
+    // A strict provider rejects a malformed tool call with a 400: tell the model what was wrong and let it retry.
+    for (let fix = 0; !r.ok && tools && fix < 3 && /tool call validation failed|Parsing failed|failed_generation/.test(body); fix++) {
+      r = await send([...messages, { role: "user", content: "Your last reply was rejected: " + body.slice(0, 300) +
+        "\nCall a tool with all required arguments as valid JSON, or answer in plain text." }]);
+      body = await r.text();
+    }
     if (!r.ok && !tools && body.includes("called a tool")) {
       // Some models emit a tool call even when none are offered; ask once more for plain text.
       r = await send([...messages, { role: "user", content: "No tools are available. Reply in plain text." }]);

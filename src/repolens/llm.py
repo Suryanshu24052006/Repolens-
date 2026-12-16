@@ -22,6 +22,10 @@ class ChatResult:
     seconds: float = 0.0
 
 
+BAD_CALL_RETRIES = 3
+BAD_CALL_MARKERS = ("tool call validation failed", "Parsing failed", "failed_generation")
+
+
 class ChatClient:
     """Reads REPOLENS_BASE_URL, REPOLENS_API_KEY and REPOLENS_MODEL when arguments are None."""
 
@@ -42,14 +46,24 @@ class ChatClient:
         if tools:
             kwargs["tools"] = tools
         t0 = time.perf_counter()
-        try:
-            resp = self.client.chat.completions.create(**kwargs)
-        except Exception as e:
-            # Some models (gpt-oss) emit a tool call even when none are offered; strict providers reject that.
-            if tools or "called a tool" not in str(e):
+        for attempt in range(BAD_CALL_RETRIES + 1):
+            try:
+                resp = self.client.chat.completions.create(**kwargs)
+                break
+            except Exception as e:
+                err = str(e)
+                # Some models (gpt-oss) emit a tool call even when none are offered; strict providers reject that.
+                if not tools and "called a tool" in err and attempt == 0:
+                    kwargs["messages"] = [*messages, {"role": "user", "content": "No tools are available. Reply in plain text."}]
+                    continue
+                # Strict providers reject a malformed tool call (missing arguments, unparsable output) with a 400.
+                # Tell the model what was wrong and let it try again, as run_tool does for bad arguments.
+                if tools and attempt < BAD_CALL_RETRIES and any(m in err for m in BAD_CALL_MARKERS):
+                    hint = ("Your last reply was rejected: " + err[:300] + "\nCall a tool with all required arguments "
+                            "as valid JSON, or answer in plain text.")
+                    kwargs["messages"] = [*messages, {"role": "user", "content": hint}]
+                    continue
                 raise
-            kwargs["messages"] = [*messages, {"role": "user", "content": "No tools are available. Reply in plain text."}]
-            resp = self.client.chat.completions.create(**kwargs)
         msg = resp.choices[0].message
         calls = [ToolCall(c.id, c.function.name, c.function.arguments or "{}") for c in (msg.tool_calls or [])]
         usage = resp.usage

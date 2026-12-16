@@ -25,3 +25,37 @@ def test_plain_request_retries_once_when_model_calls_a_tool_anyway():
     r = c.chat([{"role": "user", "content": "q"}])
     assert r.content == "plain answer" and len(sent) == 2
     assert "plain text" in sent[1]["messages"][-1]["content"].lower()
+
+
+def _fake(c, errors):
+    from types import SimpleNamespace as NS
+    sent = []
+
+    def create(**kw):
+        sent.append(kw)
+        if len(sent) <= errors:
+            raise RuntimeError("Error code: 400 - tool call validation failed: parameters for tool search did not "
+                               "match schema: errors: [missing properties: 'query']")
+        call = NS(id="1", function=NS(name="search", arguments='{"query": "x"}'))
+        return NS(choices=[NS(message=NS(content=None, tool_calls=[call]))], usage=NS(prompt_tokens=1, completion_tokens=1))
+
+    c.client = NS(chat=NS(completions=NS(create=create)))
+    return sent
+
+
+def test_rejected_tool_call_is_fed_back_and_retried():
+    c = ChatClient(base_url="http://localhost:1", model="m")
+    sent = _fake(c, errors=2)
+    r = c.chat([{"role": "user", "content": "q"}], tools=[{"type": "function"}])
+    assert r.tool_calls[0].arguments == '{"query": "x"}' and len(sent) == 3
+    assert "missing properties: 'query'" in sent[1]["messages"][-1]["content"]
+    assert len(sent[2]["messages"]) == 2  # the hint replaces, not piles up
+
+
+def test_rejected_tool_call_gives_up_after_a_few_tries():
+    import pytest
+    c = ChatClient(base_url="http://localhost:1", model="m")
+    sent = _fake(c, errors=99)
+    with pytest.raises(RuntimeError):
+        c.chat([{"role": "user", "content": "q"}], tools=[{"type": "function"}])
+    assert len(sent) == 4

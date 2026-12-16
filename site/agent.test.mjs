@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parseCitations, runAgent, runTool, splitClaims, verify } from "./agent.js";
+import { parseCitations, proxyChat, runAgent, runTool, splitClaims, verify } from "./agent.js";
 
 const data = JSON.parse(readFileSync(new URL("./data/finseek.json", import.meta.url), "utf8"));
 
@@ -88,4 +88,15 @@ test("proxy chat waits out per-minute limits but stops on the daily quota", asyn
     assert.equal(n, 2);
     await assert.rejects(chat([{ role: "user", content: "hi" }], null), (e) => e.quota === true);
   } finally { globalThis.fetch = real; }
+});
+
+test("proxy chat feeds a rejected tool call back to the model and retries", async () => {
+  const bad = { status: 400, body: '{"error":{"message":"tool call validation failed: parameters for tool search did not match schema: errors: [missing properties: \'query\']"}}' };
+  const good = { status: 200, body: JSON.stringify({ choices: [{ message: { content: null, tool_calls: [{ id: "1", function: { name: "search", arguments: '{"query":"x"}' } }] } }] }) };
+  const replies = [bad, good]; const sent = [];
+  globalThis.fetch = async (_u, o) => { sent.push(JSON.parse(o.body)); const r = replies.shift(); return { ok: r.status === 200, status: r.status, text: async () => r.body }; };
+  const out = await proxyChat("http://x", "m")([{ role: "user", content: "q" }], [{ type: "function" }]);
+  assert.equal(out.toolCalls[0].arguments, '{"query":"x"}');
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].messages.at(-1).content, /missing properties/);
 });

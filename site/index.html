@@ -211,7 +211,7 @@ footer a{color:var(--muted)}
 <div><b data-to="15" data-pre="+" data-suf=" pts">+15 pts</b><span>hybrid over BM25 on 100 real issues (p = 0.0004)</span></div>
 <div><b data-to="79" data-suf="%">79%</b><span>of real bug fixes found in the top 5 files</span></div>
 <div><b data-to="100">100</b><span>real GitHub issues benchmarked (SWE-bench Lite)</span></div>
-<div><b data-to="56">56</b><span>offline tests plus lint in CI</span></div>
+<div><b data-to="77">77</b><span>tests plus a stress test in CI</span></div>
 </div>
 
 <section id="demo" class="reveal">
@@ -305,11 +305,11 @@ footer a{color:var(--muted)}
 <div class="card"><b>Functions: half solved</b><p>The best system ranks a changed function in its top 10 for 49% of issues; finding the right file is far more reliable.</p></div>
 </div>
 <h3 style="margin:34px 0 4px">The agent: answers you can check</h3>
-<p class="sub" style="margin:0">Interim: 18 of 30 hand-written questions, <code>qwen3.8-27b</code> on Groq. Every cited claim is judged against the lines it cites.</p>
+<p class="sub" style="margin:0">Interim: 27 of 30 hand-written questions, <code>qwen3.8-27b</code> on Groq. Every cited claim is judged against the lines it cites.</p>
 <div class="find">
-<div class="card"><b>Better grounded</b><p>52% of the agent's claims are supported by the lines it cites, against 42% for one-shot RAG: +9.9 points, 11 wins and 3 losses. Not yet significant at 18 questions (p = 0.21).</p></div>
-<div class="card"><b>Always cites the fix</b><p>The agent's citations hit the gold lines on all 18 questions (one-shot: 94%), by searching, reading exact lines and following the call graph.</p></div>
-<div class="card"><b>At a price</b><p>2.5&times; the tokens and 2.7&times; the time of one-shot RAG. About half of cited claims fail the check for both systems, which is why every claim is verified.</p></div>
+<div class="card"><b>Better grounded</b><p>54% of the agent's claims are supported by the lines it cites, against 45% for one-shot RAG: +9.5 points, 16 wins and 6 losses. Not yet significant at 27 questions (p = 0.21).</p></div>
+<div class="card"><b>Cites the right code</b><p>The agent's citations hit the gold lines on 26 of 27 questions (one-shot: 93%), by searching, reading exact lines and following the call graph.</p></div>
+<div class="card"><b>At a price</b><p>2.7&times; the tokens and 2.6&times; the time of one-shot RAG. About half of cited claims fail the check for both systems, which is why every claim is verified.</p></div>
 </div>
 </section>
 
@@ -326,7 +326,7 @@ footer a{color:var(--muted)}
 <div class="panel"><ul class="list">
 <li><span><b>Load-tested demo.</b> 200 requests at 20 concurrent users: 0 errors, median 1.2 s, p95 2.8 s.</span></li>
 <li><span><b>Works without a key.</b> With no LLM configured, the demo falls back to hybrid code search.</span></li>
-<li><span><b>Tested offline.</b> 56 tests with a fixture repo and a scripted LLM, plus ruff lint, run in CI on every push.</span></li>
+<li><span><b>Tested offline.</b> 68 Python and 9 JavaScript tests with a fixture repo and a scripted LLM, a stress test (1,000 queries incl. hostile input, 500 fuzzed tool calls) and ruff lint, run in CI on every push.</span></li>
 </ul></div>
 </div>
 </section>
