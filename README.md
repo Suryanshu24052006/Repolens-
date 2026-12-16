@@ -70,8 +70,10 @@ intervals, and how many issues each system won and lost
 - **Function-level localization is about half solved.** The best system ranks a changed function in its top 10 for
   49% of issues; file-level search is far more reliable.
 
-**Answering benchmark: the agent** (interim: 27 of 30 hand-written questions so far; the run continues
-daily within Groq's free-tier limits). Each answer must cite `file:line`; a second model (`gpt-oss-20b`) judges every
+**Answering benchmark: the agent** (interim: 27 questions scored so far; the run continues daily within Groq's
+free-tier limits). The question set now has 55 hand-written questions over two repos: 30 on finseek and 25 on
+[pallets/itsdangerous](https://github.com/pallets/itsdangerous), each with gold line ranges at a pinned commit and
+6 deliberately unanswerable (the right answer is "not in this repo"). Each answer must cite `file:line`; a second model (`gpt-oss-20b`) judges every
 cited claim against the lines it cites. Raw rows: [`results/answering_qwen.jsonl`](results/answering_qwen.jsonl).
 
 | `qwen3.8-27b` on 27 questions | Citation hits gold | Claims supported by cited lines | Tokens / answer | Seconds / answer |
@@ -196,7 +198,8 @@ tests/         offline unit tests with a tiny fixture repo and a scripted LLM
   recall is a lower bound.
 - The claim judge is itself an LLM (`gpt-oss-20b`) and has not yet been validated against hand labels.
 - Answering results are interim (27 questions on one model, 8 on a second) until the daily free-tier runs finish.
-- The question set currently covers finseek only (30 questions); requests and click are next.
+- The question set covers two repos (55 questions: finseek and pallets/itsdangerous); both are small, so results on
+  large codebases rest on the SWE-bench localization benchmark.
 
 ## Prior art
 
