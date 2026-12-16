@@ -146,6 +146,30 @@ footer a{color:var(--muted)}
 @keyframes blink{50%{opacity:0}}
 .logo i{animation:spin 8s linear infinite}@keyframes spin{to{filter:hue-rotate(360deg)}}
 }
+
+/* live agent */
+#agent .live-body{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.steps{list-style:none;margin:0;padding:14px;display:grid;gap:8px;border-right:1px solid var(--line);align-content:start;max-height:560px;overflow:auto}
+@media (max-width:820px){.steps{border-right:0;border-bottom:1px solid var(--line)}}
+.steps li{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:start;padding:9px 10px;border-radius:10px;background:var(--bg2);font-size:13.5px}
+.steps li i{font-style:normal;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:#fff;font-size:13px;font-weight:700}
+.steps li.search i{background:linear-gradient(135deg,#534ab7,#7f77dd)}.steps li.read i{background:linear-gradient(135deg,#0f6e56,#1d9e75)}
+.steps li.neighbors i{background:linear-gradient(135deg,#b4532a,#ef9f27)}.steps li.think i,.steps li.check i{background:var(--faint)}
+.steps li code{font-size:12.5px;word-break:break-word}
+.steps li small{display:block;color:var(--muted);margin-top:2px}
+.steps li.pending i{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+.answer{padding:18px;font-size:15.5px;line-height:1.7;min-height:120px}
+.answer .claim{border-radius:6px;padding:1px 3px}
+.answer .claim.supported{background:var(--teal-bg)}
+.answer .claim.unsupported,.answer .claim.invalid_citation{background:rgba(216,90,48,.14)}
+.badge{display:inline-block;font-size:11.5px;font-weight:700;border-radius:99px;padding:1px 7px;margin-left:4px;vertical-align:1px}
+.badge.ok{background:var(--teal);color:#fff}.badge.bad{background:#d85a30;color:#fff}.badge.unk{background:var(--faint);color:#fff}
+.cite{font:inherit;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;border:1px solid var(--line);background:var(--bg2);color:var(--accent);border-radius:6px;padding:0 5px;cursor:pointer}
+.cite:hover{border-color:var(--accent)}
+.ameta{padding:10px 18px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 16px}
+#acode{max-height:300px}
+.warn{margin:12px 18px 0;padding:10px 12px;border-radius:10px;background:rgba(239,159,39,.15);font-size:14px}
 </style>
 </head>
 <body>
@@ -187,7 +211,7 @@ footer a{color:var(--muted)}
 <div><b data-to="15" data-pre="+" data-suf=" pts">+15 pts</b><span>hybrid over BM25 on 100 real issues (p = 0.0004)</span></div>
 <div><b data-to="79" data-suf="%">79%</b><span>of real bug fixes found in the top 5 files</span></div>
 <div><b data-to="100">100</b><span>real GitHub issues benchmarked (SWE-bench Lite)</span></div>
-<div><b data-to="56">56</b><span>offline tests plus lint in CI</span></div>
+<div><b data-to="77">77</b><span>tests plus a stress test in CI</span></div>
 </div>
 
 <section id="demo" class="reveal">
@@ -213,6 +237,7 @@ footer a{color:var(--muted)}
 </div>
 <p class="note">Runs fully in your browser with the same BM25 keyword ranking as RepoLens, over functions and classes split with Python's <code>ast</code>. The full app adds embeddings (hybrid search, the best retriever in the benchmark) and an LLM agent that writes answers citing <code>file:line</code>.</p>
 </section>
+
 
 <section id="how" class="reveal">
 <div class="kicker">How it works</div>
@@ -256,11 +281,11 @@ footer a{color:var(--muted)}
 <div class="card"><b>Functions: half solved</b><p>The best system ranks a changed function in its top 10 for 49% of issues; finding the right file is far more reliable.</p></div>
 </div>
 <h3 style="margin:34px 0 4px">The agent: answers you can check</h3>
-<p class="sub" style="margin:0">Interim: 18 of 30 hand-written questions, <code>qwen3.8-27b</code> on Groq. Every cited claim is judged against the lines it cites.</p>
+<p class="sub" style="margin:0">Interim: 27 of 30 hand-written questions, <code>qwen3.8-27b</code> on Groq. Every cited claim is judged against the lines it cites.</p>
 <div class="find">
-<div class="card"><b>Better grounded</b><p>52% of the agent's claims are supported by the lines it cites, against 42% for one-shot RAG: +9.9 points, 11 wins and 3 losses. Not yet significant at 18 questions (p = 0.21).</p></div>
-<div class="card"><b>Always cites the fix</b><p>The agent's citations hit the gold lines on all 18 questions (one-shot: 94%), by searching, reading exact lines and following the call graph.</p></div>
-<div class="card"><b>At a price</b><p>2.5&times; the tokens and 2.7&times; the time of one-shot RAG. About half of cited claims fail the check for both systems, which is why every claim is verified.</p></div>
+<div class="card"><b>Better grounded</b><p>54% of the agent's claims are supported by the lines it cites, against 45% for one-shot RAG: +9.5 points, 16 wins and 6 losses. Not yet significant at 27 questions (p = 0.21).</p></div>
+<div class="card"><b>Cites the right code</b><p>The agent's citations hit the gold lines on 26 of 27 questions (one-shot: 93%), by searching, reading exact lines and following the call graph.</p></div>
+<div class="card"><b>At a price</b><p>2.7&times; the tokens and 2.6&times; the time of one-shot RAG. About half of cited claims fail the check for both systems, which is why every claim is verified.</p></div>
 </div>
 </section>
 
@@ -277,7 +302,7 @@ footer a{color:var(--muted)}
 <div class="panel"><ul class="list">
 <li><span><b>Load-tested demo.</b> 200 requests at 20 concurrent users: 0 errors, median 1.2 s, p95 2.8 s.</span></li>
 <li><span><b>Works without a key.</b> With no LLM configured, the demo falls back to hybrid code search.</span></li>
-<li><span><b>Tested offline.</b> 56 tests with a fixture repo and a scripted LLM, plus ruff lint, run in CI on every push.</span></li>
+<li><span><b>Tested offline.</b> 68 Python and 9 JavaScript tests with a fixture repo and a scripted LLM, a stress test (1,000 queries incl. hostile input, 500 fuzzed tool calls) and ruff lint, run in CI on every push.</span></li>
 </ul></div>
 </div>
 </section>
