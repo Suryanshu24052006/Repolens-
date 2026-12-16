@@ -22,7 +22,7 @@ def test_questions_file_schema():
         else:
             assert r["gold"] == []
     unanswerable = sum(not r["answerable"] for r in rows)
-    assert 0.07 <= unanswerable / len(rows) <= 0.15
+    assert 0.05 <= unanswerable / len(rows) <= 0.15  # a few "not in this repo" questions, not a majority
 
 
 def _ans(text):

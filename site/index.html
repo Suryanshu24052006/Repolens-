@@ -304,12 +304,12 @@ footer a{color:var(--muted)}
 <div class="card"><b>Graph: no gain</b><p>Adding call-graph neighbours changed nothing measurable (p = 0.50). Issues describe symptoms, and a matching function's neighbours are rarely where the fix lands.</p></div>
 <div class="card"><b>Functions: half solved</b><p>The best system ranks a changed function in its top 10 for 49% of issues; finding the right file is far more reliable.</p></div>
 </div>
-<h3 style="margin:34px 0 4px">The agent: answers you can check</h3>
-<p class="sub" style="margin:0">Interim: 27 of 30 hand-written questions, <code>qwen3.8-27b</code> on Groq. Every cited claim is judged against the lines it cites.</p>
+<h3 style="margin:34px 0 4px">The agent: is it worth the cost?</h3>
+<p class="sub" style="margin:0">45 hand-written questions over two repos, <code>qwen3.8-27b</code> on Groq. Every cited claim is judged against the lines it cites.</p>
 <div class="find">
-<div class="card"><b>Better grounded</b><p>54% of the agent's claims are supported by the lines it cites, against 45% for one-shot RAG: +9.5 points, 16 wins and 6 losses. Not yet significant at 27 questions (p = 0.21).</p></div>
-<div class="card"><b>Cites the right code</b><p>The agent's citations hit the gold lines on 26 of 27 questions (one-shot: 93%), by searching, reading exact lines and following the call graph.</p></div>
-<div class="card"><b>At a price</b><p>2.7&times; the tokens and 2.6&times; the time of one-shot RAG. About half of cited claims fail the check for both systems, which is why every claim is verified.</p></div>
+<div class="card"><b>No real gain</b><p>51% of the agent's claims are supported by the lines it cites, against 46% for one-shot hybrid RAG: +4.4 points, not significant (p = 0.41).</p></div>
+<div class="card"><b>Both cite the right code</b><p>Citations hit the gold lines on 96% of questions for the agent and 93% for one-shot RAG. A good hybrid retriever does the heavy lifting.</p></div>
+<div class="card"><b>At 2.6&times; the price</b><p>The agent uses 2.6&times; the tokens and time, and says "not in this repo" less often (1 of 3 vs 3 of 3). Simple hybrid RAG is the better buy.</p></div>
 </div>
 </section>
 

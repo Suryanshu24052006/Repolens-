@@ -20,8 +20,9 @@
   changed?) and **answering** on hand-written questions with gold line ranges.
 - **Finding:** on 100 SWE-bench Lite issues, hybrid search beats BM25 by +15 points file recall@5 (p = 0.0004),
   while adding the code graph does *not* help (p = 0.50) ([results](#results)).
-- **Agent (interim, 27 questions):** its claims are supported by the cited lines 54% of the time vs 45% for
-  one-shot RAG, at 2.7× the tokens ([answering results](#results)).
+- **Agent vs one-shot RAG (45 questions):** the agent's claims are supported by the cited lines 51% of the time vs
+  46% for one-shot hybrid RAG, a gap that is not significant (p = 0.41), at 2.6× the tokens: simple hybrid RAG is the
+  better buy ([answering results](#results)).
 - No LangChain, no vector database: every retrieval step is a few readable lines. 68 Python and 9 JavaScript tests, a
   stress test and a ruff lint run in CI, and the benchmark resumes after a crash and shards across parallel GitHub Actions jobs.
 
@@ -31,7 +32,7 @@ retrieval better than plain RAG, by how much, and is the difference real?**
 
 ## Results
 
-[![Results on 100 SWE-bench Lite issues: hybrid search finds the fixed file in the top 5 for 79% of issues against 64% for BM25; the call graph adds nothing; interim agent results](docs/results.png)](https://suryanshu24052006.github.io/Repolens-/#results)
+[![Results on 100 SWE-bench Lite issues: hybrid search finds the fixed file in the top 5 for 79% of issues against 64% for BM25; the call graph adds nothing; the agent matches one-shot RAG at 2.6× the cost](docs/results.png)](https://suryanshu24052006.github.io/Repolens-/#results)
 
 **Localization** on 100 randomly sampled SWE-bench Lite issues (seed 0; bge-small embeddings; 20 parallel
 GitHub Actions jobs, [run](https://github.com/Suryanshu24052006/Repolens-/actions/runs/49331208925); raw rows in
@@ -70,22 +71,26 @@ intervals, and how many issues each system won and lost
 - **Function-level localization is about half solved.** The best system ranks a changed function in its top 10 for
   49% of issues; file-level search is far more reliable.
 
-**Answering benchmark: the agent** (interim: 27 questions scored so far; the run continues daily within Groq's
-free-tier limits). The question set now has 55 hand-written questions over two repos: 30 on finseek and 25 on
-[pallets/itsdangerous](https://github.com/pallets/itsdangerous), each with gold line ranges at a pinned commit and
-6 deliberately unanswerable (the right answer is "not in this repo"). Each answer must cite `file:line`; a second model (`gpt-oss-20b`) judges every
-cited claim against the lines it cites. Raw rows: [`results/answering_qwen.jsonl`](results/answering_qwen.jsonl).
+**Answering benchmark: is the agent worth it?** 45 hand-written questions over two repos (30 on finseek, 15 on
+[pallets/itsdangerous](https://github.com/pallets/itsdangerous)), each with gold line ranges at a pinned commit; 3 are
+deliberately unanswerable (the right answer is "not in this repo"). Both systems answer every question with
+`qwen3.8-27b` on Groq; each answer must cite `file:line`, and a second model (`gpt-oss-20b`) judges every cited claim
+against the lines it cites. Raw rows: [`results/answering_qwen.jsonl`](results/answering_qwen.jsonl).
 
-| `qwen3.8-27b` on 27 questions | Citation hits gold | Claims supported by cited lines | Tokens / answer | Seconds / answer |
-| --- | --- | --- | --- | --- |
-| One-shot RAG (hybrid top 8, one call) | 92.6% | 44.9% | 2,267 | 16.6 |
-| **Agent** (search / read / neighbors tools) | **96.3%** | **54.4%** | 6,201 | 43.4 |
+| `qwen3.8-27b`, 45 questions | Citation hits gold | Claims supported by cited lines | "Not in this repo" correct | Tokens / answer | Seconds / answer |
+| --- | --- | --- | --- | --- | --- |
+| **One-shot RAG** (hybrid top 8, one call) | 93.3% | 46.2% | **3 of 3** | **2,487** | **18.6** |
+| Agent (search / read / neighbors tools) | 95.6% | 50.7% | 1 of 3 | 6,442 | 49.0 |
 
-- **The agent's claims are better grounded:** +9.5 points supported claims, winning on 16 questions and losing on 6,
-  but with 27 questions the gap is not yet significant (95% CI [−5.1, +23.3], p = 0.21). It costs 2.7× the tokens.
-- **Not yet confirmed on a second model.** On the first 8 questions with `gpt-oss-120b` the agent is behind
-  (−12.5 points, CI [−36.5, +12.5]); too few to call, and the run continues
-  ([`results/answering.jsonl`](results/answering.jsonl)).
+Paired over the same 45 questions: supported claims +4.4 points for the agent (95% CI [−6.3, +14.4], p = 0.41;
+25 wins, 13 losses), citation hit +2.2 points (p = 1.0).
+
+- **The agent does not pay for itself.** It cites the right code about as often as one-shot RAG and its claims are
+  not significantly better grounded, while it costs 2.6× the tokens and 2.6× the time. This matches the localization
+  result: a good hybrid retriever does the heavy lifting, and extra machinery on top (the graph, the agent loop)
+  adds cost without a measurable gain.
+- **One-shot RAG is better at saying "I don't know".** It answered "not in this repo" on all 3 unanswerable questions;
+  the agent, which keeps searching until it finds something, did so once.
 - **About half of cited claims fail the check for both systems.** A correct citation is not a correct claim, which is
   why every claim is verified: the checker flags each unsupported sentence instead of trusting the citation.
 - **Hardening from the live run.** The first run against a strict provider exposed four failure modes that offline
@@ -196,10 +201,9 @@ tests/         offline unit tests with a tiny fixture repo and a scripted LLM
 - Call resolution is by name; dynamic dispatch, decorators that wrap calls and `getattr` are missed.
 - A SWE-bench gold patch shows where one fix went, not every relevant location, so localization
   recall is a lower bound.
-- The claim judge is itself an LLM (`gpt-oss-20b`) and has not yet been validated against hand labels.
-- Answering results are interim (27 questions on one model, 8 on a second) until the daily free-tier runs finish.
-- The question set covers two repos (55 questions: finseek and pallets/itsdangerous); both are small, so results on
-  large codebases rest on the SWE-bench localization benchmark.
+- The claim judge is itself an LLM (`gpt-oss-20b`); its verdicts are not checked against human labels.
+- The answering benchmark uses one answering model and two small repos (45 questions); results on large codebases
+  rest on the SWE-bench localization benchmark.
 
 ## Prior art
 
