@@ -85,6 +85,10 @@ parameters), now fixed with a regression test.
 
 ## How it works
 
+[![Animated 3D diagram of how RepoLens works](docs/how-it-works-3d.webp)](https://suryanshu24052006.github.io/Suryanshu24052006/#repolens)
+
+<sub>Click the diagram to rotate it in 3D.</sub>
+
 ```mermaid
 flowchart LR
   R[Repo] --> C[ast chunks: functions, methods, classes]
