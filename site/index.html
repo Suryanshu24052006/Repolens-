@@ -307,9 +307,9 @@ footer a{color:var(--muted)}
 <h3 style="margin:34px 0 4px">The agent: is it worth the cost?</h3>
 <p class="sub" style="margin:0">45 hand-written questions over two repos, <code>qwen3.8-27b</code> on Groq. Every cited claim is judged against the lines it cites.</p>
 <div class="find">
-<div class="card"><b>No real gain</b><p>51% of the agent's claims are supported by the lines it cites, against 46% for one-shot hybrid RAG: +4.4 points, not significant (p = 0.41).</p></div>
+<div class="card"><b>Better grounded</b><p>51% of the agent's claims are supported by the lines it cites, against 40% for one-shot hybrid RAG: +11.3 points (95% CI +2.3 to +20.2, p = 0.019). Corrected: the first version counted "NOT FOUND" as fully supported.</p></div>
 <div class="card"><b>Both cite the right code</b><p>Citations hit the gold lines on 96% of questions for the agent and 93% for one-shot RAG. A good hybrid retriever does the heavy lifting.</p></div>
-<div class="card"><b>At 2.6&times; the price</b><p>The agent uses 2.6&times; the tokens and time, and says "not in this repo" less often (1 of 3 vs 3 of 3). Simple hybrid RAG is the better buy.</p></div>
+<div class="card"><b>At 2.6&times; the price</b><p>The agent uses 2.6&times; the tokens and time, and says "not in this repo" less often (1 of 3 vs 3 of 3). One model, a small question set, and an LLM judge not checked against humans.</p></div>
 </div>
 </section>
 
@@ -319,14 +319,14 @@ footer a{color:var(--muted)}
 <p class="sub">No LangChain and no vector database: each retrieval step is a few readable lines, so every result can be traced back to code.</p>
 <div class="two">
 <div class="panel"><ul class="list">
-<li><span><b>Benchmarks with baselines.</b> SWE-bench Lite localization plus a 30-question answering set with gold <code>file:line</code> ranges.</span></li>
+<li><span><b>Benchmarks with baselines.</b> SWE-bench Lite localization plus a 45-question answering set with gold <code>file:line</code> ranges.</span></li>
 <li><span><b>Statistics, not anecdotes.</b> Paired randomization p-values, 95% bootstrap intervals and per-issue win/loss counts, plus a per-repository error analysis.</span></li>
 <li><span><b>Parallel, resumable runs.</b> The benchmark shards across 20 GitHub Actions jobs, resumes after a crash, and the raw per-issue rows are committed.</span></li>
 </ul></div>
 <div class="panel"><ul class="list">
 <li><span><b>Load-tested demo.</b> 200 requests at 20 concurrent users: 0 errors, median 1.2 s, p95 2.8 s.</span></li>
 <li><span><b>Works without a key.</b> With no LLM configured, the demo falls back to hybrid code search.</span></li>
-<li><span><b>Tested offline.</b> 68 Python and 9 JavaScript tests with a fixture repo and a scripted LLM, a stress test (1,000 queries incl. hostile input, 500 fuzzed tool calls) and ruff lint, run in CI on every push.</span></li>
+<li><span><b>Tested offline.</b> 72 Python and 9 JavaScript tests with a fixture repo and a scripted LLM, a stress test (1,000 queries incl. hostile input, 500 fuzzed tool calls) and ruff lint, run in CI on every push.</span></li>
 </ul></div>
 </div>
 </section>

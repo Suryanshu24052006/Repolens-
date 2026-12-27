@@ -36,7 +36,7 @@ def test_score_answer_hit_and_not_found():
     miss = score_answer(_ans("Elsewhere (`shop/cart.py:5`)."), [], q)
     assert miss["citation_hit"] == 0.0
     u = score_answer(_ans("NOT FOUND"), [], {"answerable": False, "gold": []})
-    assert u["correct_not_found"] == 1.0 and u["citation_hit"] == 1.0 and u["supported_rate"] == 1.0
+    assert u["correct_not_found"] == 1.0 and u["citation_hit"] == 1.0 and u["supported_rate"] is None
 
 
 def test_baselines_send_numbered_code_in_one_call(tinyrepo):
@@ -96,3 +96,27 @@ def test_score_answer_keeps_the_answer_and_each_claim_verdict_for_auditing_the_j
         {"sentence": claims[0].sentence, "citations": ["shop/pricing.py:1-1"], "status": "supported"},
         {"sentence": "Done.", "citations": [], "status": "no_citation"},
     ]
+
+
+def test_not_found_on_an_answerable_question_is_not_counted_as_supported():
+    q = {"answerable": True, "gold": [{"path": "shop/pricing.py", "start": 1, "end": 2}]}
+    s = score_answer(_ans("NOT FOUND"), [], q)
+    assert s["supported_rate"] == 0.0 and s["citation_hit"] == 0.0
+
+
+def test_rescore_fixes_saved_rows_and_leaves_real_answers_alone():
+    from repolens.evals.answer import compare_systems, rescore
+
+    def row(i, system, hit, support, tokens):
+        return {"id": i, "model": "m", "system": system, "citation_hit": hit, "supported_rate": support,
+                "completion_tokens": tokens}
+
+    rows = [row("a", "hybrid-single", 0.0, 1.0, 3), row("a", "agent", 1.0, 0.5, 90),
+            row("b", "hybrid-single", 0.0, 1.0, 80), row("b", "agent", 1.0, 1.0, 80),
+            row("u", "hybrid-single", 1.0, 1.0, 3), row("u", "agent", 0.0, 0.25, 70),
+            {"id": "a", "model": "m", "system": "agent", "error": "boom"}]
+    questions = [{"id": "a", "answerable": True}, {"id": "b", "answerable": True}, {"id": "u", "answerable": False}]
+    out = rescore(rows, questions)
+    assert [r.get("supported_rate") for r in out] == [0.0, 0.5, 1.0, 1.0, None, None, None]
+    c = compare_systems(out, "m", "supported_rate")
+    assert c["n"] == 2 and c["delta"] == 0.25 and (c["wins"], c["losses"]) == (1, 0)

@@ -17,6 +17,7 @@ from ..citations import overlaps, parse_citations
 from ..index import RepoIndex
 from ..metrics import paired_randomization_test
 from ..verify import supported_rate, verify
+from .analysis import bootstrap_ci
 
 SINGLE_SYSTEM = SYSTEM.split("Tools:")[0] + SYSTEM[SYSTEM.index("Answer in at most"):]
 COLUMNS = ("citation_hit", "supported_rate", "correct_not_found", "tokens", "seconds")
@@ -50,6 +51,17 @@ def long_context_answer(question: str, index: RepoIndex, client, max_chars: int 
     return _one_call(question, context, client)
 
 
+def claim_support(verdicts, a: Answer, q: dict) -> float | None:
+    """Share of claims supported, on answerable questions only.
+
+    "NOT FOUND" makes no claims: on an answerable question it is a wrong answer (0), and on an unanswerable one
+    it is already scored by `correct_not_found`, so counting it here would reward the same reply twice.
+    """
+    if not q["answerable"]:
+        return None
+    return supported_rate(verdicts, a) if a.found else 0.0
+
+
 def score_answer(a: Answer, verdicts, q: dict, index: RepoIndex | None = None) -> dict:
     """Per-question scores; with an index, citations to lines that don't exist never count as a hit."""
     cites = [c for c in a.citations if index is None or index.valid_range(c.path, c.start, c.end)]
@@ -59,7 +71,7 @@ def score_answer(a: Answer, verdicts, q: dict, index: RepoIndex | None = None) -
     else:
         hit = not a.found
         not_found_ok = 1.0 if not a.found else 0.0
-    return {"citation_hit": float(hit), "supported_rate": supported_rate(verdicts, a),
+    return {"citation_hit": float(hit), "supported_rate": claim_support(verdicts, a, q),
             "correct_not_found": not_found_ok, "prompt_tokens": a.prompt_tokens,
             "completion_tokens": a.completion_tokens, "seconds": a.seconds, "answer": a.text,
             "claims": [{"sentence": v.claim.sentence,
@@ -114,6 +126,37 @@ def _mean(xs) -> float:
     return float(np.mean(xs)) if xs else float("nan")
 
 
+def rescore(rows: list[dict], questions: list[dict]) -> list[dict]:
+    """Apply `claim_support` to rows saved before it existed (they stored 1.0 for every "NOT FOUND").
+
+    Such a reply cites nothing, so it is recognised on an answerable question by support 1.0 with no citation hit
+    and at most a few completion tokens.
+    """
+    answerable = {q["id"]: q["answerable"] for q in questions}
+    out = []
+    for r in rows:
+        if "error" not in r:
+            if not answerable[r["id"]]:
+                r = {**r, "supported_rate": None}
+            elif r["supported_rate"] == 1.0 and not r["citation_hit"] and r["completion_tokens"] <= 5:
+                r = {**r, "supported_rate": 0.0}
+        out.append(r)
+    return out
+
+
+def compare_systems(rows: list[dict], model: str, metric: str) -> dict | None:
+    """Paired agent minus hybrid-single difference on the questions where both have this metric."""
+    by = {s: {r["id"]: r[metric] for r in rows if "error" not in r and r["model"] == model and r["system"] == s
+              and r[metric] is not None} for s in ("hybrid-single", "agent")}
+    ids = sorted(set(by["hybrid-single"]) & set(by["agent"]))
+    if not ids:
+        return None
+    a, b = [by["hybrid-single"][i] for i in ids], [by["agent"][i] for i in ids]
+    d = [y - x for x, y in zip(a, b, strict=True)]
+    return {"n": len(ids), "delta": sum(d) / len(d), "ci": bootstrap_ci(d), "p": paired_randomization_test(a, b),
+            "wins": sum(x > 0 for x in d), "losses": sum(x < 0 for x in d)}
+
+
 def write_report(rows: list[dict], out_md: Path, judge_model: str, prices: dict | None = None) -> str:
     lines = [f"Answering benchmark. Judge model: {judge_model}.", "",
              "| Model | System | n | Citation hit | Supported claims | Correct NOT FOUND | Tokens | Seconds | Cost (USD) |",
@@ -134,12 +177,11 @@ def write_report(rows: list[dict], out_md: Path, judge_model: str, prices: dict 
                      f"{_mean([r['seconds'] for r in g]):.1f} | {cost} |")
     lines.append("")
     for model in dict.fromkeys(r["model"] for r in rows):
-        a = {r["id"]: r["citation_hit"] for r in rows if r["model"] == model and r["system"] == "hybrid-single"}
-        b = {r["id"]: r["citation_hit"] for r in rows if r["model"] == model and r["system"] == "agent"}
-        ids = sorted(set(a) & set(b))
-        if ids:
-            p = paired_randomization_test([a[i] for i in ids], [b[i] for i in ids])
-            lines.append(f"- {model}: agent vs hybrid-single, citation hit: p = {p:.4f}")
+        for metric, label in (("supported_rate", "supported claims"), ("citation_hit", "citation hit")):
+            if c := compare_systems(rows, model, metric):
+                lines.append(f"- {model}: agent vs hybrid-single, {label}: {100 * c['delta']:+.1f} points, 95% CI "
+                             f"[{100 * c['ci'][0]:+.1f}, {100 * c['ci'][1]:+.1f}], p = {c['p']:.4f}, "
+                             f"{c['wins']} wins / {c['losses']} losses (n = {c['n']})")
     if errors:
         lines.append(f"- {errors} errors (rows skipped; see the jsonl)")
     text = "\n".join(lines) + "\n"
@@ -151,7 +193,8 @@ def write_report(rows: list[dict], out_md: Path, judge_model: str, prices: dict 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="repolens eval answer")
     p.add_argument("--questions", default="data/questions.jsonl")
-    p.add_argument("--models", required=True, help="comma-separated model names on the same endpoint")
+    p.add_argument("--rescore", metavar="JSONL", help="rebuild --out from saved rows with current scoring; no LLM calls")
+    p.add_argument("--models", help="comma-separated model names on the same endpoint")
     p.add_argument("--systems", default="agent,hybrid-single,longctx")
     p.add_argument("--judge", help="judge model (default: the first model)")
     p.add_argument("--prices", help="JSON file: {model: [usd_per_M_input, usd_per_M_output]}")
@@ -161,6 +204,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--embed-model", default="BAAI/bge-small-en-v1.5")
     p.add_argument("--fresh", action="store_true", help="discard earlier rows instead of resuming")
     args = p.parse_args(argv)
+    if args.rescore:
+        questions = [json.loads(l) for l in Path(args.questions).read_text(encoding="utf-8").splitlines() if l.strip()]
+        saved = [json.loads(l) for l in Path(args.rescore).read_text(encoding="utf-8").splitlines() if l.strip()]
+        print(write_report(rescore(saved, questions), Path(args.out), args.judge or "unknown"))
+        return 0
+    if not args.models:
+        p.error("--models is required unless --rescore is given")
 
     from ..cli import load_encoder, query_prefix_for
     from ..llm import ChatClient

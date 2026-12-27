@@ -16,13 +16,14 @@
 - An agent with three tools: `search` (BM25 + embeddings, RRF), `read` (numbered lines), `neighbors` (`ast` call graph).
 - **Finding 1:** on 100 SWE-bench Lite issues, hybrid search beats BM25 by +15 points file recall@5 (p = 0.0004);
   adding the code graph does *not* help (p = 0.50).
-- **Finding 2:** on 45 hand-written questions, the agent is no better grounded than one-shot hybrid RAG (51% vs 46%
-  supported claims, p = 0.41) at 2.6× the tokens. Simple hybrid RAG is the better buy.
-- No LangChain, no vector database; 70 Python + 9 JavaScript tests, a stress test and lint in CI.
+- **Finding 2:** on 45 hand-written questions, the agent's claims are better grounded than one-shot hybrid RAG's (51% vs
+  40% supported, p = 0.019), but it costs 2.6× the tokens, cites the right code no more often and is worse at saying
+  "not in this repo".
+- No LangChain, no vector database; 72 Python + 9 JavaScript tests, a stress test and lint in CI.
 
 ## Results
 
-[![Results on 100 SWE-bench Lite issues: hybrid search finds the fixed file in the top 5 for 79% of issues against 64% for BM25; the call graph adds nothing; the agent matches one-shot RAG at 2.6× the cost](docs/results.png)](https://suryanshu24052006.github.io/Repolens-/#results)
+[![Results on 100 SWE-bench Lite issues: hybrid search finds the fixed file in the top 5 for 79% of issues against 64% for BM25; the call graph adds nothing; the agent's claims are better grounded than one-shot RAG's, at 2.6× the cost](docs/results.png)](https://suryanshu24052006.github.io/Repolens-/#results)
 
 **Localization** on 100 randomly sampled SWE-bench Lite issues (seed 0; bge-small embeddings; 20 parallel
 GitHub Actions jobs, [run](https://github.com/Suryanshu24052006/Repolens-/actions/runs/49331208925); raw rows in
@@ -62,18 +63,24 @@ against the lines it cites. Raw rows: [`results/answering_qwen.jsonl`](results/a
 
 | `qwen3.8-27b`, 45 questions | Citation hits gold | Claims supported by cited lines | "Not in this repo" correct | Tokens / answer | Seconds / answer |
 | --- | --- | --- | --- | --- | --- |
-| **One-shot RAG** (hybrid top 8, one call) | 93.3% | 46.2% | **3 of 3** | **2,487** | **18.6** |
-| Agent (search / read / neighbors tools) | 95.6% | 50.7% | 1 of 3 | 6,442 | 49.0 |
+| **One-shot RAG** (hybrid top 8, one call) | 93.3% | 40.0% | **3 of 3** | **2,487** | **18.6** |
+| Agent (search / read / neighbors tools) | 95.6% | 51.3% | 1 of 3 | 6,442 | 49.0 |
 
-Paired over the same 45 questions: supported claims +4.4 points for the agent (95% CI [−6.3, +14.4], p = 0.41;
-25 wins, 13 losses), citation hit +2.2 points (p = 1.0).
+Claim support is measured on the 42 answerable questions. Paired over them: +11.3 points for the agent (95% CI
+[+2.3, +20.2], p = 0.019; 26 wins, 10 losses). Citation hit, over all 45: +2.2 points (p = 1.0).
 
-- **The agent does not pay for itself:** same citation accuracy, no significant grounding gain, 2.6× the tokens
-  and time. Like the graph, extra machinery on top of a good retriever adds cost, not accuracy.
+**Scoring correction:** the first published version counted a "NOT FOUND" reply as 100% supported, so one-shot RAG got
+full marks for wrongly refusing one question, and correct refusals were counted twice. It reported 46% vs 51%
+(p = 0.41). A wrong "NOT FOUND" now scores 0; without that question (`finseek-20`) the gap is +10.4 points (p = 0.030,
+n = 41). The model answers are unchanged.
+
+- **Better grounded, at a price:** the agent's claims hold up more often, but it takes 2.6× the tokens and time and
+  does not cite the right code more often.
 - **One-shot RAG says "I don't know" better:** 3 of 3 unanswerable questions vs 1 of 3 for the agent.
-- **A correct citation is not a correct claim:** about half of cited claims fail the check for both systems, which
-  is why every claim is verified. Four failure modes from the live run (malformed tool calls, rate limits, daily
-  quotas) are fixed with regression tests.
+- **Limits:** one answering model, a small question set, and an LLM judge not yet checked against human labels.
+- **A correct citation is not a correct claim:** about half of the agent's claims and 60% of one-shot RAG's fail the
+  check, which is why every claim is verified. Four failure modes from the live run (malformed tool calls, rate limits,
+  daily quotas) are fixed with regression tests.
 
 ### Stress test and sample-project check
 
